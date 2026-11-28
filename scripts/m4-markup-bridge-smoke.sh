@@ -20,16 +20,11 @@ EV="$WORK/evidence"
 mkdir -p "$EV"
 if [[ "$KEEP_WORK" == "0" ]]; then trap 'rm -rf "$WORK"' EXIT; fi
 
-# The pinned extractor binary embeds a dbscheme that predates the additive
-# dynamic_import relations in ql/lib/ucode.dbscheme. Align the local pack copy's
-# dbscheme metadata to ql/lib so the DB is query-compatible; the extractor binary
-# itself is unchanged (sha256 8204f818...). See docs/issue-182-markup-bridge.md.
-if [[ -f "$ROOT/ql/lib/ucode.dbscheme" && -f "$PACK/ucode.dbscheme" ]]; then
-  if ! diff -q "$ROOT/ql/lib/ucode.dbscheme" "$PACK/ucode.dbscheme" >/dev/null 2>&1; then
-    cp "$ROOT/ql/lib/ucode.dbscheme" "$PACK/ucode.dbscheme"
-  fi
-fi
-
+# The pinned extractor pack's dbscheme predates the additive dynamic_import
+# relations in ql/lib/ucode.dbscheme. We align only this smoke's OWN database
+# (post-finalize) to ql/lib so local-library queries are compatible. The shared
+# extractor pack and binary are left untouched: the other smokes resolve a
+# published ucode-all whose dbscheme matches the pack. See docs/issue-182-markup-bridge.md.
 QLPATH="$PACK:$ROOT/ql/lib:$ROOT/ql/src"
 "$CODEQL" database init "$DB" -l ucode -s "$STAGE" --search-path="$PACK" >"$EV/db-build.log" 2>&1
 (
@@ -38,6 +33,9 @@ QLPATH="$PACK:$ROOT/ql/lib:$ROOT/ql/src"
     --include='**/*.uc' --include='**/*.ut' >>"$EV/db-build.log" 2>&1
 )
 "$CODEQL" database finalize "$DB" >>"$EV/db-build.log" 2>&1
+if [[ -f "$ROOT/ql/lib/ucode.dbscheme" && -f "$DB/db-ucode/ucode.dbscheme" ]]; then
+  cp "$ROOT/ql/lib/ucode.dbscheme" "$DB/db-ucode/ucode.dbscheme"
+fi
 
 python3 "$ROOT/scripts/markup-bridge-verify.py" \
   --db "$DB" --wt "$ROOT" --qlpath "$QLPATH" --evidence "$EV" --codeql "$CODEQL"
