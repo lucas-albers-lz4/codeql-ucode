@@ -27,6 +27,13 @@ Base: `origin/main` = `c6838575777ede30377083908a8313bd9caa29b5` (recorded in
   - `striptags` removes tags, not attribute-safe.
   A bare `entityencode(x)` in an attribute-ish position is NOT a full barrier;
   `striptags` alone is not a barrier.
+  - Nested sanitizer chains (`entityencode(striptags(x))`) unwrap recursively
+    to the root scope identifier; a chain is never silently dropped. The
+    strength label is the OUTERMOST call's D2 strength (applied last); inner
+    layers never upgrade it. An outermost `entityencode(x, true)` still excludes
+    the sink. Understating protection is the conservative direction (the sink
+    stays attributed). Witnesses: `nested.ut`, `nested_rev.ut`,
+    `nested_barrier.ut` (absent).
 - **D3 sinks.** EVERY substitution (`{{ }}`) is a sink — one output form.
   Substitution of an object/array is an HTML sink (JSON stringification does not
   escape `< > &`).

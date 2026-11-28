@@ -14,6 +14,10 @@
  *  D2 sanitizers are arg-sensitive luci `ucode-mod-html` identities:
  *     `entityencode(x,true)` attribute-safe barrier; bare `entityencode(x)`
  *     encodes only `< & >` (NOT quote-safe, partial); `striptags` not a barrier.
+ *     Nested chains (`entityencode(striptags(x))`) unwrap recursively to the
+ *     root identifier; the strength label is the OUTERMOST call's D2 strength
+ *     (it is applied last). This can understate protection (conservative: the
+ *     sink stays attributed) but never overstates it for the outermost shape.
  *  D3 every substitution (`{{ }}`) is a sink (one raw output form).
  *  D4 `{% include(path,{...}) %}` is a same-named-identifier scope join.
  *     Dynamic/computed render or include paths are `inconclusive`, never guessed.
@@ -154,19 +158,24 @@ private UcodeMarkup::Identifier rootIdentifier(UcodeMarkup::AstNode n) {
   )
 }
 
-/** Unwrap a single `entityencode`/`striptags` sanitizer call to its argument. */
+/** Holds if `c` is a call to a known D2 sanitizer identity. */
+private predicate sanitizerCall(UcodeMarkup::CallExpression c) {
+  c.getFunction().(UcodeMarkup::Identifier).getValue() in ["entityencode", "striptags"]
+}
+
+/**
+ * Unwrap nested `entityencode`/`striptags` sanitizer calls to the innermost
+ * non-sanitizer expression (recursive: a chain such as
+ * `entityencode(striptags(hostname))` resolves to `hostname`, not to silence).
+ * Recursion is well-founded on the finite AST child relation. A sanitizer call
+ * with no argument 0 yields no result (malformed shape, out of scope).
+ */
 private UcodeMarkup::AstNode unwrapSanitizer(UcodeMarkup::AstNode expr) {
-  exists(UcodeMarkup::CallExpression c |
-    c = expr and
-    c.getFunction().(UcodeMarkup::Identifier).getValue() in ["entityencode", "striptags"]
-  |
-    result = c.getArguments().getChild(0)
+  exists(UcodeMarkup::CallExpression c | c = expr and sanitizerCall(c) |
+    result = unwrapSanitizer(c.getArguments().getChild(0))
   )
   or
-  not exists(UcodeMarkup::CallExpression c |
-    c = expr and
-    c.getFunction().(UcodeMarkup::Identifier).getValue() in ["entityencode", "striptags"]
-  ) and
+  not exists(UcodeMarkup::CallExpression c | c = expr and sanitizerCall(c)) and
   result = expr
 }
 
@@ -201,7 +210,14 @@ predicate striptagsOnly(UcodeMarkup::ExpressionTag tag) {
   )
 }
 
-/** Sanitizer strength label for a substitution tag (D2/D3). */
+/**
+ * Sanitizer strength label for a substitution tag (D2/D3). Composition rule for
+ * nested chains: the label is the OUTERMOST sanitizer call's strength (the call
+ * applied last to the rendered value); inner layers never upgrade it. An
+ * outermost `entityencode(x, true)` still excludes the sink entirely
+ * (`attributeSafeBarrier`). Understating protection is the conservative
+ * direction — the sink stays attributed rather than vanishing.
+ */
 private string sinkStrength(UcodeMarkup::ExpressionTag tag) {
   bareEntityencode(tag) and result = "partial-entityencode"
   or

@@ -70,10 +70,14 @@ def main():
         ("striptags.ut", 1, "render", "striptags-not-barrier"),    # D2 not barrier
         ("exec.ut", 1, "render", "raw"),                           # exec source template
         ("child.ut", 1, "include", "raw"),                         # D4 include join
+        # Nested sanitizer chains: recursive unwrap; strength = OUTERMOST call (D2).
+        ("nested.ut", 1, "render", "partial-entityencode"),        # entityencode(striptags(x))
+        ("nested_rev.ut", 1, "render", "striptags-not-barrier"),   # striptags(entityencode(x))
     }
-    # NEAR-MISS barrier (entityencode true) and NEGATIVE constant must be absent;
+    # NEAR-MISS barrier (entityencode true, incl. nested chain behind an
+    # outermost attribute-safe barrier) and NEGATIVE constant must be absent;
     # dynamic include child must be absent (inconclusive path joins nothing).
-    forbidden = {"barrier.ut", "negative.ut", "child_dyn.ut"}
+    forbidden = {"barrier.ut", "negative.ut", "child_dyn.ut", "nested_barrier.ut"}
     present_files = {s[0] for s in sinks}
 
     execs = set()
