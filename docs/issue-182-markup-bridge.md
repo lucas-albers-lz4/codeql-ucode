@@ -1,8 +1,8 @@
 # Issue #182 Phase 1 — markup production-dataflow bridge
 
-Status: implementation lane `markup-bridge-phase1-182`. This document records the
+Status: implementation branch `markup-bridge-phase1-182`. This document records the
 approved design (D1–D4), the boundary-honesty contract, the AST census verdicts,
-and the discrepancies found between the lane brief and the source at the base.
+and the discrepancies found between the work brief and the source at the base.
 
 Base: `origin/main` = `c6838575777ede30377083908a8313bd9caa29b5` (recorded in
 `evidence/base-sha.txt`). Design work referenced commit
@@ -95,7 +95,7 @@ claim is incorrect for them too.
 
 Reproduce: `grep -nE '^  class (CommentContent|CommentTag|ExpressionTag|Markup|RawText|StatementTag|TextStatement)' ql/lib/codeql/ucode/ast/internal/TreeSitter.qll`.
 
-## Discrepancies between the lane brief and the source (source wins)
+## Discrepancies between the work brief and the source (source wins)
 
 1. **`MarkupCreationCFG.qll` does NOT model render-call creation on the `.uc`
    side.** It is a `.ut`-side bounded ordering graph for default imports and
