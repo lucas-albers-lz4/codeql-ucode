@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Issue #182 Phase 1 markup-bridge witness verifier.
+
+Runs the three m4 markup-bridge diagnostics against a built database and asserts
+the exact per-rule witness table (positive / near-miss / negative). Bounded
+syntactic association across a model-dependent interpolation boundary; not
+localFlowStep, not path_found.
+
+Usage: markup-bridge-verify.py --db DB --wt WORKTREE --qlpath SEARCH_PATH
+"""
+import argparse
+import csv
+import io
+import os
+import subprocess
+import sys
+
+
+def run_query(codeql, ql, db, qlpath, out):
+    subprocess.run(
+        [codeql, "query", "run", ql, "--database=" + db,
+         "--search-path=" + qlpath, "--output=" + out, "--threads=1", "--ram=2048"],
+        check=True, capture_output=True, text=True,
+    )
+    dec = subprocess.run(
+        [codeql, "bqrs", "decode", out, "--format=csv", "--entities=url"],
+        check=True, capture_output=True, text=True,
+    )
+    return list(csv.reader(io.StringIO(dec.stdout)))
+
+
+def basename_line(url):
+    # file:///abs/path/file.ut:1:5:1:18 -> (file.ut, 1)
+    path = url.split("file://", 1)[-1]
+    parts = path.rsplit(":", 4)
+    fname = os.path.basename(parts[0])
+    return fname, int(parts[1])
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--db", required=True)
+    ap.add_argument("--wt", required=True)
+    ap.add_argument("--qlpath", required=True)
+    ap.add_argument("--evidence", required=True)
+    ap.add_argument("--codeql", default=os.environ.get("CODEQL_BINARY", "codeql"))
+    a = ap.parse_args()
+    os.makedirs(a.evidence, exist_ok=True)
+    m4 = os.path.join(a.wt, "ql", "src", "m4")
+
+    sink = run_query(a.codeql, os.path.join(m4, "MarkupSubstitutionSink.ql"),
+                     a.db, a.qlpath, os.path.join(a.evidence, "substitution-sink.bqrs"))
+    execq = run_query(a.codeql, os.path.join(m4, "MarkupInterpolationExec.ql"),
+                      a.db, a.qlpath, os.path.join(a.evidence, "interpolation-exec.bqrs"))
+    inc = run_query(a.codeql, os.path.join(m4, "MarkupInconclusive.ql"),
+                    a.db, a.qlpath, os.path.join(a.evidence, "markup-inconclusive.bqrs"))
+
+    # sinks: (basename, line, via, strength)
+    sinks = set()
+    for row in sink[1:]:
+        fname, line = basename_line(row[0])
+        msg = row[1]
+        via = msg.split("[", 1)[1].split("]", 1)[0]
+        strength = msg.split("(", 1)[1].split(")", 1)[0]
+        sinks.add((fname, line, via, strength))
+
+    expected_sinks = {
+        ("positive.ut", 1, "render", "raw"),                       # POSITIVE
+        ("partial.ut", 1, "render", "partial-entityencode"),       # D2 partial
+        ("striptags.ut", 1, "render", "striptags-not-barrier"),    # D2 not barrier
+        ("exec.ut", 1, "render", "raw"),                           # exec source template
+        ("child.ut", 1, "include", "raw"),                         # D4 include join
+    }
+    # NEAR-MISS barrier (entityencode true) and NEGATIVE constant must be absent;
+    # dynamic include child must be absent (inconclusive path joins nothing).
+    forbidden = {"barrier.ut", "negative.ut", "child_dyn.ut"}
+    present_files = {s[0] for s in sinks}
+
+    execs = set()
+    for row in execq[1:]:
+        fname, line = basename_line(row[0])
+        execs.add((fname, line))
+    expected_execs = {("exec.ut", 1)}
+
+    inconclusive = set()
+    for row in inc[1:]:
+        kind = row[0]
+        floc = row[1]
+        fname = floc.rsplit(":", 1)[0]
+        inconclusive.add((kind, fname))
+    expected_inconclusive = {
+        ("inconclusive-render-path", "dynamic.uc"),
+        ("inconclusive-include-path", "parent_dyn.ut"),
+    }
+
+    failures = []
+    if sinks != expected_sinks:
+        failures.append(f"sinks mismatch:\n  got={sorted(sinks)}\n  exp={sorted(expected_sinks)}")
+    if present_files & forbidden:
+        failures.append(f"forbidden files present: {sorted(present_files & forbidden)}")
+    if execs != expected_execs:
+        failures.append(f"exec mismatch: got={sorted(execs)} exp={sorted(expected_execs)}")
+    if inconclusive != expected_inconclusive:
+        failures.append(f"inconclusive mismatch: got={sorted(inconclusive)} exp={sorted(expected_inconclusive)}")
+
+    print("=== witness table ===")
+    for s in sorted(sinks):
+        print(f"  sink {s[0]}:{s[1]} [{s[2]}] {s[3]}")
+    for e in sorted(execs):
+        print(f"  exec {e[0]}:{e[1]}")
+    for i in sorted(inconclusive):
+        print(f"  {i[0]} {i[1]}")
+    print(f"  absent (barrier/negative/dynamic-include): {sorted(forbidden - present_files)}")
+
+    if failures:
+        print("FAIL")
+        for f in failures:
+            print(f)
+        sys.exit(1)
+    print("PASS: 3/3 core witnesses (positive=positive.ut, near-miss=barrier.ut+dynamic.uc, "
+          "negative=negative.ut) plus D2/D4/exec/inconclusive controls")
+
+
+if __name__ == "__main__":
+    main()

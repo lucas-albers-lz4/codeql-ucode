@@ -111,6 +111,7 @@ predicate resolvedTemplateRoot(UCODE::AstNode pathArg, UcodeMarkup::Markup root)
 
 /** Holds if a `.uc` render path argument is dynamic/computed (inconclusive). */
 predicate inconclusiveRenderPath(UCODE::AstNode pathArg) {
+  exists(TemplateLoadCall load | pathArg = load.getPathArgument()) and
   not exists(pathLiteral(pathArg))
 }
 
@@ -250,6 +251,8 @@ private string markupStringLiteral(UcodeMarkup::AstNode n) {
 
 /** A markup property name (identifier key or quoted string key). */
 private string markupPropertyName(UcodeMarkup::AstNode key) {
+  result = key.(UcodeMarkup::PropertyIdentifier).getValue()
+  or
   result = key.(UcodeMarkup::Identifier).getValue()
   or
   result = markupStringLiteral(key)
@@ -299,9 +302,9 @@ predicate inconclusiveIncludePath(UcodeMarkup::CallExpression inc) {
 predicate includeSubstitutionSink(
   UcodeMarkup::ExpressionTag tag, string name, NamedCall call, string strength
 ) {
-  exists(UcodeMarkup::Markup parent, UcodeMarkup::Markup child |
-    substitutionSink(_, name, call, _) and
-    renderScopeName(call, parent, name, _) and
+  exists(UcodeMarkup::Markup parent, UcodeMarkup::Markup child, UCODE::AstNode value |
+    renderScopeName(call, parent, name, value) and
+    scopeValueTainted(value) and
     includeScopeJoin(parent, child, name) and
     tag = child.getAFieldOrChild*() and
     substitutionRootIdentifier(tag).getValue() = name and
