@@ -1,0 +1,341 @@
+/**
+ * Issue #182 Phase 1 — markup production-dataflow bridge (bounded, syntactic).
+ *
+ * This is a labeled, explicit construct, NOT a generic dataflow edge. Template
+ * STRING nodes have no dataflow value node (`DataFlowPrivate.qll` `valueNode`),
+ * and the shipped `TemplateNoValueFlow.ql` test requires an empty
+ * substitution->template `localFlowStep` result. Nothing here adds a
+ * value-preserving `localFlowStep` across the interpolation boundary.
+ *
+ * Design (binding):
+ *  D1 taint attaches to TOP-LEVEL SCOPE NAMES passed to a render call
+ *     (`loadfile(path,{raw_mode:false})` bound to a name, called with one scope
+ *     object). Ordinary `.field` access flows within the template expression.
+ *  D2 sanitizers are arg-sensitive luci `ucode-mod-html` identities:
+ *     `entityencode(x,true)` attribute-safe barrier; bare `entityencode(x)`
+ *     encodes only `< & >` (NOT quote-safe, partial); `striptags` not a barrier.
+ *  D3 every substitution (`{{ }}`) is a sink (one raw output form).
+ *  D4 `{% include(path,{...}) %}` is a same-named-identifier scope join.
+ *     Dynamic/computed render or include paths are `inconclusive`, never guessed.
+ *
+ * Taint and binding reuse the bounded syntactic models in `m3/Models.qll`
+ * (`RequestArgsAccess`, `locallyTainted`, `taintedBinding`, `sameRpcMethod`).
+ * Not production taint, not `path_found`.
+ */
+
+import codeql.ucode.ast.internal.TreeSitter
+import codeql.ucode.m3.Models
+
+/** Exactly `n` arguments on a call (TreeSitter has no getNumberOfArguments). */
+private predicate argCount(UCODE::CallExpression c, int n) {
+  count(int i | exists(c.getArguments().getChild(i))) = n
+}
+
+/**
+ * A `loadfile(path, { raw_mode: false })` template-load call (D1). Builtin
+ * `loadfile`: a same-file declaration shadowing the name makes it unknown.
+ */
+class TemplateLoadCall extends NamedCall {
+  TemplateLoadCall() {
+    this.getName() = "loadfile" and
+    argCount(this, 2) and
+    exists(UCODE::Object opts, UCODE::Pair p |
+      opts = this.getArgument(1) and
+      p = opts.getChild(_) and
+      propertyName(p.getKey()) = "raw_mode" and
+      p.getValue() instanceof UCODE::False
+    ) and
+    not exists(UCODE::VariableDeclarator d |
+      d.getName().getValue() = "loadfile" and
+      d.getLocation().getFile() = this.getLocation().getFile()
+    )
+  }
+
+  /** The path argument (argument 0). */
+  UCODE::AstNode getPathArgument() { result = this.getArgument(0) }
+}
+
+/**
+ * Holds if `call` invokes a template bound from `load` with exactly one scope
+ * object argument (D1). Association is same-file binding of the load result to
+ * the called name; not CFG/SSA.
+ */
+predicate renderCall(NamedCall call, TemplateLoadCall load, UCODE::Object scope) {
+  argCount(call, 1) and
+  scope = call.getArgument(0) and
+  exists(UCODE::VariableDeclarator d |
+    d.getValue() = load and
+    d.getName().getValue() = call.getName() and
+    d.getLocation().getFile() = call.getLocation().getFile()
+  )
+}
+
+/**
+ * Syntactic literal value of a `.uc` template-path argument: quoted string,
+ * literal-only template string, or `+` concatenation of those. A template
+ * substitution or any other expression yields no result (dynamic =>
+ * inconclusive).
+ */
+private string pathLiteral(UCODE::AstNode n) {
+  result = stringLiteralValue(n.(UCODE::String))
+  or
+  exists(UCODE::TemplateString ts |
+    ts = n and
+    not exists(UCODE::TemplateSubstitution sub | sub = ts.getChild(_))
+  |
+    result =
+      strictconcat(int i, UCODE::StringFragment frag | frag = ts.getChild(i) |
+        frag.getValue() order by i
+      )
+  )
+  or
+  exists(UCODE::BinaryExpression b | b = n and b.getOperator() = "+" |
+    result = pathLiteral(b.getLeft()) + pathLiteral(b.getRight())
+  )
+}
+
+/**
+ * The markup template root resolved from a `.uc` render path argument. Match is
+ * syntactic: the root file's relative path ends with the literal path, or its
+ * base name equals it. Dynamic paths resolve to nothing (inconclusive).
+ */
+predicate resolvedTemplateRoot(UCODE::AstNode pathArg, UcodeMarkup::Markup root) {
+  exists(string p | p = pathLiteral(pathArg) |
+    root.getLocation().getFile().getRelativePath().matches("%/" + p)
+    or
+    root.getLocation().getFile().getRelativePath() = p
+    or
+    root.getLocation().getFile().getBaseName() = p
+  )
+}
+
+/** Holds if a `.uc` render path argument is dynamic/computed (inconclusive). */
+predicate inconclusiveRenderPath(UCODE::AstNode pathArg) {
+  not exists(pathLiteral(pathArg))
+}
+
+/**
+ * A top-level scope name passed to a render call, with its `.uc` value node and
+ * the resolved template root (D1).
+ */
+predicate renderScopeName(
+  NamedCall call, UcodeMarkup::Markup root, string name, UCODE::AstNode value
+) {
+  exists(TemplateLoadCall load, UCODE::Object scope, UCODE::Pair p |
+    renderCall(call, load, scope) and
+    resolvedTemplateRoot(load.getPathArgument(), root) and
+    p = scope.getChild(_) and
+    name = propertyName(p.getKey()) and
+    value = p.getValue()
+  )
+}
+
+/**
+ * Taint of a render scope value: directly locally tainted, or an identifier
+ * whose same-method binding is tainted (mirrors `taintReachesSink`).
+ */
+predicate scopeValueTainted(UCODE::AstNode value) {
+  locallyTainted(value)
+  or
+  exists(UCODE::Identifier use, RequestArgsAccess src |
+    use = value and
+    sameRpcMethod(src, use) and
+    taintedBinding(src, use.getValue())
+  )
+}
+
+/** The root scope identifier of a markup expression (walks `.field` chains). */
+private UcodeMarkup::Identifier rootIdentifier(UcodeMarkup::AstNode n) {
+  result = n
+  or
+  exists(UcodeMarkup::MemberExpression m | m = n |
+    result = rootIdentifier(m.getObject())
+  )
+}
+
+/** Unwrap a single `entityencode`/`striptags` sanitizer call to its argument. */
+private UcodeMarkup::AstNode unwrapSanitizer(UcodeMarkup::AstNode expr) {
+  exists(UcodeMarkup::CallExpression c |
+    c = expr and
+    c.getFunction().(UcodeMarkup::Identifier).getValue() in ["entityencode", "striptags"]
+  |
+    result = c.getArguments().getChild(0)
+  )
+  or
+  not exists(UcodeMarkup::CallExpression c |
+    c = expr and
+    c.getFunction().(UcodeMarkup::Identifier).getValue() in ["entityencode", "striptags"]
+  ) and
+  result = expr
+}
+
+/** The root scope identifier referenced by a substitution tag (D1). */
+private UcodeMarkup::Identifier substitutionRootIdentifier(UcodeMarkup::ExpressionTag tag) {
+  result = rootIdentifier(unwrapSanitizer(tag.getChild()))
+}
+
+/** D2: `entityencode(x, true)` — attribute-safe full barrier. */
+predicate attributeSafeBarrier(UcodeMarkup::ExpressionTag tag) {
+  exists(UcodeMarkup::CallExpression c |
+    c = tag.getChild() and
+    c.getFunction().(UcodeMarkup::Identifier).getValue() = "entityencode" and
+    c.getArguments().getChild(1) instanceof UcodeMarkup::True
+  )
+}
+
+/** D2: bare `entityencode(x)` — encodes only `< & >`, NOT quote-safe (partial). */
+predicate bareEntityencode(UcodeMarkup::ExpressionTag tag) {
+  exists(UcodeMarkup::CallExpression c |
+    c = tag.getChild() and
+    c.getFunction().(UcodeMarkup::Identifier).getValue() = "entityencode" and
+    not c.getArguments().getChild(1) instanceof UcodeMarkup::True
+  )
+}
+
+/** D2: `striptags(x)` — removes tags, not attribute-safe, not a barrier. */
+predicate striptagsOnly(UcodeMarkup::ExpressionTag tag) {
+  exists(UcodeMarkup::CallExpression c |
+    c = tag.getChild() and
+    c.getFunction().(UcodeMarkup::Identifier).getValue() = "striptags"
+  )
+}
+
+/** Sanitizer strength label for a substitution tag (D2/D3). */
+private string sinkStrength(UcodeMarkup::ExpressionTag tag) {
+  bareEntityencode(tag) and result = "partial-entityencode"
+  or
+  striptagsOnly(tag) and result = "striptags-not-barrier"
+  or
+  not bareEntityencode(tag) and not striptagsOnly(tag) and result = "raw"
+}
+
+/**
+ * D1/D3 render-scope -> substitution sink bridge. A substitution in the resolved
+ * template references a tainted top-level render scope name and is not behind an
+ * attribute-safe barrier. `strength` labels the sanitizer state. This is a
+ * syntactic association, not a `localFlowStep` edge.
+ */
+predicate substitutionSink(
+  UcodeMarkup::ExpressionTag tag, string name, NamedCall call, string strength
+) {
+  exists(UcodeMarkup::Markup root, UCODE::AstNode value |
+    renderScopeName(call, root, name, value) and
+    scopeValueTainted(value) and
+    tag = root.getAFieldOrChild*() and
+    substitutionRootIdentifier(tag).getValue() = name and
+    not attributeSafeBarrier(tag) and
+    strength = sinkStrength(tag)
+  )
+}
+
+/** Syntactic literal value of a markup string node (quoted or literal template). */
+private string markupStringLiteral(UcodeMarkup::AstNode n) {
+  exists(UcodeMarkup::String s | s = n |
+    result =
+      strictconcat(int i, UcodeMarkup::StringFragment frag | frag = s.getChild(i) |
+        frag.getValue() order by i
+      )
+  )
+  or
+  exists(UcodeMarkup::TemplateString ts |
+    ts = n and
+    not exists(UcodeMarkup::TemplateSubstitution sub | sub = ts.getChild(_))
+  |
+    result =
+      strictconcat(int i, UcodeMarkup::StringFragment frag | frag = ts.getChild(i) |
+        frag.getValue() order by i
+      )
+  )
+}
+
+/** A markup property name (identifier key or quoted string key). */
+private string markupPropertyName(UcodeMarkup::AstNode key) {
+  result = key.(UcodeMarkup::Identifier).getValue()
+  or
+  result = markupStringLiteral(key)
+}
+
+/** The markup root resolved from a markup-side include path argument (D4). */
+predicate resolvedIncludeRoot(UcodeMarkup::AstNode pathArg, UcodeMarkup::Markup root) {
+  exists(string p | p = markupStringLiteral(pathArg) |
+    root.getLocation().getFile().getRelativePath().matches("%/" + p)
+    or
+    root.getLocation().getFile().getRelativePath() = p
+    or
+    root.getLocation().getFile().getBaseName() = p
+  )
+}
+
+/**
+ * D4 include scope join: an `{% include(path, { name: name }) %}` in `parent`
+ * resolves to `child` and passes the same-named identifier through. The included
+ * template's substitution referencing `name` inherits the parent's taint for
+ * `name`. Dynamic include paths join nothing (inconclusive).
+ */
+predicate includeScopeJoin(
+  UcodeMarkup::Markup parent, UcodeMarkup::Markup child, string name
+) {
+  exists(UcodeMarkup::CallExpression inc, UcodeMarkup::Object scope, UcodeMarkup::Pair p |
+    inc = parent.getAFieldOrChild*() and
+    inc.getFunction().(UcodeMarkup::Identifier).getValue() = "include" and
+    resolvedIncludeRoot(inc.getArguments().getChild(0), child) and
+    scope = inc.getArguments().getChild(1) and
+    p = scope.getChild(_) and
+    name = markupPropertyName(p.getKey()) and
+    p.getValue().(UcodeMarkup::Identifier).getValue() = name
+  )
+}
+
+/** Holds if a markup include path argument is dynamic/computed (inconclusive). */
+predicate inconclusiveIncludePath(UcodeMarkup::CallExpression inc) {
+  inc.getFunction().(UcodeMarkup::Identifier).getValue() = "include" and
+  not exists(markupStringLiteral(inc.getArguments().getChild(0)))
+}
+
+/**
+ * D4 include-bridge sink: a substitution in an included template references a
+ * name joined from a tainted render scope in the parent template.
+ */
+predicate includeSubstitutionSink(
+  UcodeMarkup::ExpressionTag tag, string name, NamedCall call, string strength
+) {
+  exists(UcodeMarkup::Markup parent, UcodeMarkup::Markup child |
+    substitutionSink(_, name, call, _) and
+    renderScopeName(call, parent, name, _) and
+    includeScopeJoin(parent, child, name) and
+    tag = child.getAFieldOrChild*() and
+    substitutionRootIdentifier(tag).getValue() = name and
+    not attributeSafeBarrier(tag) and
+    strength = sinkStrength(tag)
+  )
+}
+
+/**
+ * The rendered value of a render call reaches an exec-family sink
+ * (`system`/`popen`): the call result is bound to a name used as a sink argument
+ * in the same file. Syntactic, same-file; not CFG/SSA.
+ */
+predicate renderResultReachesExec(NamedCall render, NamedCall execSink) {
+  exists(UCODE::VariableDeclarator d, UCODE::Identifier use |
+    d.getValue() = render and
+    use.getValue() = d.getName().getValue() and
+    use.getParent*() = execSink.getArgument(_) and
+    use.getLocation().getFile() = d.getLocation().getFile()
+  ) and
+  (execSink instanceof BuiltinSystemCall or execSink instanceof NamedFsPopenCall)
+}
+
+/**
+ * Model-dependent exec diagnostic: a taint-carrying substitution (D1/D3) in a
+ * template whose rendered value reaches an exec-family sink. The interpolation
+ * boundary is model-dependent (no value node); this is a labeled diagnostic, not
+ * a demonstrated `path_found`.
+ */
+predicate interpolationExecDiagnostic(
+  UcodeMarkup::ExpressionTag tag, string name, NamedCall execSink
+) {
+  exists(NamedCall render |
+    substitutionSink(tag, name, render, _) and
+    renderResultReachesExec(render, execSink)
+  )
+}
