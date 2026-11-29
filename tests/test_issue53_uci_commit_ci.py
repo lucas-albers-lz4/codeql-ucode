@@ -123,5 +123,44 @@ class RawEdgeIdentityTests(unittest.TestCase):
             ci.verify_distinct_declaration_owners("fixture", 1, 2, parent)
 
 
+class CommandTimingTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.log_dir = Path(self.tmp.name)
+        self.patch = patch.object(ci.common, "LOG_DIR", self.log_dir)
+        self.patch.start()
+        self.addCleanup(self.patch.stop)
+
+    def test_success_timing_preserves_command_and_reports_phase(self):
+        def successful_run(*args, env=None):
+            (self.log_dir / "000.exit").write_text("0\n")
+            return "decoded"
+
+        with patch.object(ci.common, "run", side_effect=successful_run) as runner:
+            result = ci.timed_run("codeql", "query", "run", "candidate.ql", env={"A": "b"})
+        self.assertEqual(result, "decoded")
+        runner.assert_called_once_with("codeql", "query", "run", "candidate.ql", env={"A": "b"})
+        record = json.loads((self.log_dir / "000.timing.json").read_text())
+        self.assertEqual(record["argv"], ["codeql", "query", "run", "candidate.ql"])
+        self.assertEqual(record["phase"], "query_evaluation")
+        self.assertEqual(record["outcome"], "success")
+        self.assertEqual(record["exit_code"], 0)
+        self.assertGreaterEqual(record["elapsed_seconds"], 0)
+
+    def test_failed_command_keeps_exception_and_records_exit(self):
+        def failed_run(*args, env=None):
+            (self.log_dir / "000.exit").write_text("17\n")
+            raise RuntimeError("command failed (17)")
+
+        with patch.object(ci.common, "run", side_effect=failed_run):
+            with self.assertRaisesRegex(RuntimeError, r"command failed \(17\)"):
+                ci.timed_run("codeql", "bqrs", "decode", "result.bqrs")
+        record = json.loads((self.log_dir / "000.timing.json").read_text())
+        self.assertEqual(record["phase"], "result_decode")
+        self.assertEqual(record["outcome"], "failed")
+        self.assertEqual(record["exit_code"], 17)
+
+
 if __name__ == "__main__":
     unittest.main()
