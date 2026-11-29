@@ -2,13 +2,13 @@
 
 ## Disposition
 
-Keep the required aggregate smoke serial and unchanged for now. The timings
+Keep the existing aggregate smoke serial during the pilot. The timings
 identify expensive work, but the available measurements do not establish a
 safe, equivalent optimization. In particular, the two comparable hosted runs
 vary substantially despite identical source trees, and the local candidate was
 interrupted and is not comparable to its serial baseline. No speedup or
 coverage reduction is claimed. Issue [#183](https://github.com/lucas-albers-lz4/codeql-ucode/issues/183)
-remains open pending review and required CI.
+closed after the reviewed investigation and hosted CI; see the issue closeout for final evidence.
 
 ## Comparable hosted aggregate runs
 
@@ -112,8 +112,7 @@ is one instrumented hosted sample, not an optimization comparison.
   before the run and 9 MiB afterward; that final-size observation is not a
   measured 1 MiB growth value. The combined database reached about 29 GiB.
 - **Reuse or removal of work: not established.** The timing breakdown alone
-  cannot show that a smoke or query is redundant. All required positive and
-  negative controls remain in place.
+  cannot show that a smoke or query is redundant. All existing positive and negative controls remain in place.
 
 ## Next steps
 

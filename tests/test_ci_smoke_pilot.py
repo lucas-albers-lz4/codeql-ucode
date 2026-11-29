@@ -20,6 +20,13 @@ def workflow_contract_errors(source):
     errors = []
     aggregate = jobs.get('pilot-aggregate', '')
     expected_needs = '    needs: [pilot-uci, pilot-other, pilot-snapshots]'
+    if aggregate.count("    if: always() && (github.event_name == 'workflow_dispatch')") != 1:
+        errors.append('aggregate condition')
+    for job in ('pilot-uci', 'pilot-other', 'pilot-snapshots'):
+        if jobs.get(job, '').count("    if: github.event_name == 'workflow_dispatch'") != 1:
+            errors.append(f'{job} condition')
+    if re.search(r'^ {6,}if\s*:', aggregate, re.MULTILINE):
+        errors.append('aggregate step condition')
     if aggregate.count(expected_needs) != 1:
         errors.append('aggregate needs')
     for variable, job in (('UCI_RESULT', 'pilot-uci'), ('OTHER_RESULT', 'pilot-other'),
@@ -103,7 +110,7 @@ class PilotTests(unittest.TestCase):
                 for shard in ('uci', 'other'):
                     result = self.run_shard(shard)
                     self.assertNotEqual(result.returncode, 0)
-                    self.assertIn('smoke inventory changed', result.stderr)
+                    self.assertIn('unclassified smoke candidate' if mutation == 'new' else 'smoke inventory changed', result.stderr)
                     self.assertFalse(self.log.exists())
                 manifest.write_text(before)
                 if old is None: path.unlink()
@@ -115,8 +122,16 @@ class PilotTests(unittest.TestCase):
         for shard in ('uci', 'other'):
             result = self.run_shard(shard)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn('unclassified markup smoke', result.stderr)
+            self.assertIn('unclassified smoke candidate', result.stderr)
         extra.unlink()
+        for candidate in ('m4-new-smoke.py', 'm3-additional-smoke.sh', 'markup-shell-smoke.sh'):
+            extra = self.root / 'scripts' / candidate
+            extra.write_text('pass\n')
+            for shard in ('uci', 'other'):
+                result = self.run_shard(shard)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('unclassified smoke candidate', result.stderr)
+            extra.unlink()
         for shard in ('uci', 'other'):
             result = self.run_shard(shard, UCI_COMMIT_PREFLIGHT_ONLY='1')
             self.assertNotEqual(result.returncode, 0)
@@ -138,6 +153,16 @@ class PilotTests(unittest.TestCase):
         workflow = (ROOT / '.github/workflows/ql-smoke.yml').read_text()
         self.assertEqual(workflow_contract_errors(workflow), [])
         mutations = [
+            ("    if: always() && (github.event_name == 'workflow_dispatch')",
+             "    if: github.event_name == 'workflow_dispatch'", 'aggregate condition'),
+            ("  pilot-uci:\n    if: github.event_name == 'workflow_dispatch'",
+             "  pilot-uci:\n    if: false", 'pilot-uci condition'),
+            ("  pilot-other:\n    if: github.event_name == 'workflow_dispatch'",
+             "  pilot-other:\n    if: false", 'pilot-other condition'),
+            ("  pilot-snapshots:\n    if: github.event_name == 'workflow_dispatch'",
+             "  pilot-snapshots:\n    if: false", 'pilot-snapshots condition'),
+            ('      - name: Require every pilot job\n        env:',
+             '      - name: Require every pilot job\n        if: false\n        env:', 'aggregate step condition'),
             ('needs.pilot-uci.result', 'needs.pilot-other.result', 'UCI_RESULT mapping'),
             ('needs.pilot-other.result', 'needs.pilot-uci.result', 'OTHER_RESULT mapping'),
             ('needs.pilot-snapshots.result', 'needs.pilot-other.result', 'SNAPSHOT_RESULT mapping'),

@@ -63,14 +63,16 @@ if [[ "$shard" != serial ]]; then
         echo "UCI_COMMIT_PREFLIGHT_ONLY is forbidden in the pilot" >&2
         exit 1
     fi
-    # A known helper is not an aggregate entrypoint. New markup smoke names
-    # must be explicitly classified rather than silently omitted.
-    for s in scripts/markup-*-smoke.py; do
+    # Candidate names in the established M3, M4 and markup families must
+    # be classified as aggregate entrypoints or known implementation helpers.
+    for s in scripts/m3-smoke.sh scripts/m3-smoke.py scripts/m3-*-smoke.sh scripts/m3-*-smoke.py \
+             scripts/m4-smoke.sh scripts/m4-smoke.py scripts/m4-*-smoke.sh scripts/m4-*-smoke.py \
+             scripts/markup-*-smoke.sh scripts/markup-*-smoke.py; do
         [[ -f "$s" ]] || continue
         case "$s" in
-            scripts/markup-call-controls-smoke.py) ;;
+            scripts/markup-call-controls-smoke.py|scripts/m4-receiver-alias-smoke.py|scripts/m4-receiver-direct-copy-smoke.py|scripts/m4-wol-query-local-smoke.py) ;;
             *) if ! grep -Fxq "$s" scripts/ci-smoke-inventory.txt; then
-                echo "unclassified markup smoke: $s" >&2; exit 1
+                echo "unclassified smoke candidate: $s" >&2; exit 1
                fi ;;
         esac
     done
