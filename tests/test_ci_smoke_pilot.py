@@ -20,29 +20,35 @@ def workflow_contract_errors(source):
     errors = []
     aggregate = jobs.get('pilot-aggregate', '')
     expected_needs = '    needs: [pilot-uci, pilot-other, pilot-snapshots]'
-    if aggregate.count("    if: always() && (github.event_name == 'workflow_dispatch')") != 1:
+    if aggregate.splitlines().count("    if: always() && (github.event_name == 'workflow_dispatch')") != 1:
         errors.append('aggregate condition')
     for job in ('pilot-uci', 'pilot-other', 'pilot-snapshots'):
-        if jobs.get(job, '').count("    if: github.event_name == 'workflow_dispatch'") != 1:
+        if jobs.get(job, '').splitlines().count("    if: github.event_name == 'workflow_dispatch'") != 1:
             errors.append(f'{job} condition')
     if re.search(r'^ {6,}if\s*:', aggregate, re.MULTILINE):
         errors.append('aggregate step condition')
-    if aggregate.count(expected_needs) != 1:
+    if aggregate.splitlines().count(expected_needs) != 1:
         errors.append('aggregate needs')
     for variable, job in (('UCI_RESULT', 'pilot-uci'), ('OTHER_RESULT', 'pilot-other'),
                           ('SNAPSHOT_RESULT', 'pilot-snapshots')):
         expected = f'          {variable}: ${{{{ needs.{job}.result }}}}'
-        if aggregate.count(expected) != 1:
+        if aggregate.splitlines().count(expected) != 1:
             errors.append(f'{variable} mapping')
-    if aggregate.count('        run: bash scripts/ci-smoke-pilot-aggregate.sh') != 1:
+    if aggregate.splitlines().count('        run: bash scripts/ci-smoke-pilot-aggregate.sh') != 1:
         errors.append('aggregate command')
     for job in ('pilot-uci', 'pilot-other', 'pilot-snapshots', 'pilot-aggregate'):
         body = jobs.get(job, '')
         if not body or re.search(r'^\s*continue-on-error\s*:', body, re.MULTILINE):
             errors.append(f'{job} failure propagation')
+    for job, shard in (('pilot-uci', 'uci'), ('pilot-other', 'other')):
+        body = jobs.get(job, '')
+        if re.search(r'^ {6,}if\s*:', body, re.MULTILINE):
+            errors.append(f'{job} step condition')
+        if body.splitlines().count(f'        run: bash scripts/ci-ql-smoke.sh {shard}') != 1:
+            errors.append(f'{job} command')
     if re.search(r'^ {6,}if\s*:', jobs.get('pilot-snapshots', ''), re.MULTILINE):
         errors.append('snapshot step condition')
-    if jobs.get('pilot-snapshots', '').count(
+    if jobs.get('pilot-snapshots', '').splitlines().count(
             '        run: python3 -m unittest discover -s tests -v') != 1:
         errors.append('snapshot command')
     return errors
@@ -154,6 +160,10 @@ class PilotTests(unittest.TestCase):
         self.assertEqual(workflow_contract_errors(workflow), [])
         mutations = [
             ("    if: always() && (github.event_name == 'workflow_dispatch')",
+             "    if: always() && (github.event_name == 'workflow_dispatch') && success()", 'aggregate condition'),
+            ('        run: bash scripts/ci-smoke-pilot-aggregate.sh',
+             '        run: bash scripts/ci-smoke-pilot-aggregate.sh || true', 'aggregate command'),
+            ("    if: always() && (github.event_name == 'workflow_dispatch')",
              "    if: github.event_name == 'workflow_dispatch'", 'aggregate condition'),
             ("  pilot-uci:\n    if: github.event_name == 'workflow_dispatch'",
              "  pilot-uci:\n    if: false", 'pilot-uci condition'),
@@ -177,6 +187,15 @@ class PilotTests(unittest.TestCase):
             ('        run: bash scripts/ci-smoke-pilot-aggregate.sh',
              '        run: true', 'aggregate command'),
         ]
+        for shard in ('uci', 'other'):
+            command = f'        run: bash scripts/ci-ql-smoke.sh {shard}'
+            mutations.extend([
+                (command, '        run: true', f'pilot-{shard} command'),
+                (command, command + ' || true', f'pilot-{shard} command'),
+                (f'      - name: Pilot {shard} smoke shard\n' + command,
+                 f'      - name: Pilot {shard} smoke shard\n        if: false\n' + command,
+                 f'pilot-{shard} step condition'),
+            ])
         for before, after, expected in mutations:
             with self.subTest(expected=expected):
                 self.assertEqual(workflow.count(before), 1)
