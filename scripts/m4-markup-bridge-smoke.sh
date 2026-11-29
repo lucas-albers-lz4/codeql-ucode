@@ -20,6 +20,9 @@ EV="$WORK/evidence"
 mkdir -p "$EV"
 if [[ "$KEEP_WORK" == "0" ]]; then trap 'rm -rf "$WORK"' EXIT; fi
 
+source "$ROOT/scripts/ql-smoke-pack-install.sh"
+install_smoke_packs
+
 # The pinned extractor pack's dbscheme predates the additive dynamic_import
 # relations in ql/lib/ucode.dbscheme. We align only this smoke's OWN database
 # (post-finalize) to ql/lib so local-library queries are compatible. The shared
