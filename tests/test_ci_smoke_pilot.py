@@ -9,6 +9,38 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def workflow_contract_errors(source):
+    """Check the specific workflow wiring on which the pilot gate relies."""
+    import re
+
+    jobs = {}
+    for match in re.finditer(r'^  ([a-z][a-z0-9-]*):\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)',
+                             source, re.MULTILINE | re.DOTALL):
+        jobs[match.group(1)] = match.group(2)
+    errors = []
+    aggregate = jobs.get('pilot-aggregate', '')
+    expected_needs = '    needs: [pilot-uci, pilot-other, pilot-snapshots]'
+    if aggregate.count(expected_needs) != 1:
+        errors.append('aggregate needs')
+    for variable, job in (('UCI_RESULT', 'pilot-uci'), ('OTHER_RESULT', 'pilot-other'),
+                          ('SNAPSHOT_RESULT', 'pilot-snapshots')):
+        expected = f'          {variable}: ${{{{ needs.{job}.result }}}}'
+        if aggregate.count(expected) != 1:
+            errors.append(f'{variable} mapping')
+    if aggregate.count('        run: bash scripts/ci-smoke-pilot-aggregate.sh') != 1:
+        errors.append('aggregate command')
+    for job in ('pilot-uci', 'pilot-other', 'pilot-snapshots', 'pilot-aggregate'):
+        body = jobs.get(job, '')
+        if not body or re.search(r'^\s*continue-on-error\s*:', body, re.MULTILINE):
+            errors.append(f'{job} failure propagation')
+    if re.search(r'^ {6,}if\s*:', jobs.get('pilot-snapshots', ''), re.MULTILINE):
+        errors.append('snapshot step condition')
+    if jobs.get('pilot-snapshots', '').count(
+            '        run: python3 -m unittest discover -s tests -v') != 1:
+        errors.append('snapshot command')
+    return errors
+
+
 class PilotTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -101,6 +133,30 @@ class PilotTests(unittest.TestCase):
                                 cwd=self.root, capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('snapshot mutation', result.stderr)
+
+    def test_real_workflow_contract_and_mutations(self):
+        workflow = (ROOT / '.github/workflows/ql-smoke.yml').read_text()
+        self.assertEqual(workflow_contract_errors(workflow), [])
+        mutations = [
+            ('needs.pilot-uci.result', 'needs.pilot-other.result', 'UCI_RESULT mapping'),
+            ('needs.pilot-other.result', 'needs.pilot-uci.result', 'OTHER_RESULT mapping'),
+            ('needs.pilot-snapshots.result', 'needs.pilot-other.result', 'SNAPSHOT_RESULT mapping'),
+            ('    needs: [pilot-uci, pilot-other, pilot-snapshots]',
+             '    needs: [pilot-uci, pilot-other]', 'aggregate needs'),
+            ('      - name: Check committed interchange snapshots\n        run: python3 -m unittest discover -s tests -v\n  pilot-aggregate:',
+             '      - name: Check committed interchange snapshots\n        continue-on-error: true\n        run: python3 -m unittest discover -s tests -v\n  pilot-aggregate:',
+             'pilot-snapshots failure propagation'),
+            ('      - name: Check committed interchange snapshots\n        run: python3 -m unittest discover -s tests -v\n  pilot-aggregate:',
+             '      - name: Check committed interchange snapshots\n        if: false\n        run: python3 -m unittest discover -s tests -v\n  pilot-aggregate:',
+             'snapshot step condition'),
+            ('        run: bash scripts/ci-smoke-pilot-aggregate.sh',
+             '        run: true', 'aggregate command'),
+        ]
+        for before, after, expected in mutations:
+            with self.subTest(expected=expected):
+                self.assertEqual(workflow.count(before), 1)
+                errors = workflow_contract_errors(workflow.replace(before, after, 1))
+                self.assertIn(expected, errors)
 
     def test_aggregate_requires_each_success(self):
         script = ROOT / 'scripts/ci-smoke-pilot-aggregate.sh'
