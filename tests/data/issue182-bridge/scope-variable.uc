@@ -1,0 +1,1 @@
+runtime.render('view', scope);
