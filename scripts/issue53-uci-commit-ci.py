@@ -573,7 +573,12 @@ def verify_mutation_witnesses(expected, bypath, results, node, targets):
 
 
 def timed_run(*args, env=None):
-    """Run through the shared receipt writer and add issue53-local timing."""
+    """Run through the shared receipt writer and add issue53-local timing.
+
+    Reporting is best-effort after a failed child so it cannot hide the
+    command's original exception. After a successful child, report failures
+    are raised (after attempting both the sidecar and stdout destinations).
+    """
     argv = [str(x) for x in args]
     log_dir = common.LOG_DIR
     require(log_dir is not None, "command log not initialized")
@@ -591,7 +596,13 @@ def timed_run(*args, env=None):
     finally:
         elapsed = time.monotonic() - started
         exit_path = log_dir / f"{prefix}.exit"
-        exit_code = int(exit_path.read_text().strip()) if exit_path.exists() else None
+        try:
+            exit_code = int(exit_path.read_text().strip()) if exit_path.exists() else None
+        except BaseException as exc:
+            exit_code = None
+            report_errors = [exc]
+        else:
+            report_errors = []
         if error is not None and exit_code is None:
             outcome = "runner_error"
         operation = argv[1:3]
@@ -618,10 +629,18 @@ def timed_run(*args, env=None):
             "outcome": outcome,
             "exit_code": exit_code,
         }
-        (log_dir / f"{prefix}.timing.json").write_text(
-            json.dumps(record, indent=2) + "\n"
-        )
-        print("UCI_COMMAND_TIMING " + json.dumps(record, sort_keys=True), flush=True)
+        try:
+            (log_dir / f"{prefix}.timing.json").write_text(
+                json.dumps(record, indent=2) + "\n"
+            )
+        except BaseException as exc:
+            report_errors.append(exc)
+        try:
+            print("UCI_COMMAND_TIMING " + json.dumps(record, sort_keys=True), flush=True)
+        except BaseException as exc:
+            report_errors.append(exc)
+        if error is None and report_errors:
+            raise report_errors[0]
 
 
 def execute(base):

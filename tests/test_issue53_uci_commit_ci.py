@@ -161,6 +161,48 @@ class CommandTimingTests(unittest.TestCase):
         self.assertEqual(record["outcome"], "failed")
         self.assertEqual(record["exit_code"], 17)
 
+    def test_failed_command_exception_survives_broken_timing_destinations(self):
+        original_write_text = Path.write_text
+
+        def failed_run(*args, env=None):
+            original_write_text(self.log_dir / "000.exit", "17\n")
+            raise RuntimeError("original child failure")
+
+        with (
+            patch.object(ci.common, "run", side_effect=failed_run),
+            patch.object(Path, "write_text", side_effect=OSError("sidecar unavailable")),
+            patch.object(
+                ci, "print", side_effect=OSError("stdout unavailable"), create=True
+            ) as printer,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "original child failure"):
+                ci.timed_run("codeql", "query", "run", "candidate.ql")
+        printer.assert_called_once()
+
+    def test_success_raises_first_reporting_error_after_both_attempts(self):
+        def successful_run(*args, env=None):
+            (self.log_dir / "000.exit").write_text("0\n")
+            return "decoded"
+
+        writes = []
+        original_write_text = Path.write_text
+
+        def fail_sidecar(path, *args, **kwargs):
+            if path.name == "000.timing.json":
+                writes.append(path.name)
+                raise OSError("sidecar unavailable")
+            return original_write_text(path, *args, **kwargs)
+
+        with (
+            patch.object(ci.common, "run", side_effect=successful_run),
+            patch.object(Path, "write_text", fail_sidecar),
+            patch.object(ci, "print") as printer,
+        ):
+            with self.assertRaisesRegex(OSError, "sidecar unavailable"):
+                ci.timed_run("codeql", "query", "run", "candidate.ql")
+        self.assertEqual(writes, ["000.timing.json"])
+        printer.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()
