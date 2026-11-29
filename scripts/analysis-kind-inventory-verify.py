@@ -25,6 +25,33 @@ actual = rows('AnalysisKindInventory')
 with (pathlib.Path(__file__).resolve().parent.parent / 'ql/test/analysis-kind-inventory/expected.csv').open(newline='') as f:
     expected = list(csv.reader(f))[1:]
 require(sorted(actual) == sorted(expected), f'inventory mismatch: actual={actual!r}')
+# The CSV is a display projection; verify the BQRS entity identity separately.
+from collections import defaultdict
+identity_rows = json.loads((work / 'AnalysisKindInventory.json').read_text())['#select']['tuples']
+groups = defaultdict(list)
+for entity, file, line, col, end_line, end_col, kind, status in identity_rows:
+    require('id' in entity, f'missing BQRS identity: {entity}')
+    groups[entity['id']].append((entity['label'], file, line, col, end_line, end_col, kind, status))
+require(len(identity_rows) == 33 and len(groups) == 25, 'unexpected entity/row multiplicity')
+expected_pairs = {
+    ('LexicalDeclaration', 1, 1): {('declaration', 'transparent'), ('lexical_declaration', 'supported')},
+    ('LexicalDeclaration', 2, 1): {('declaration', 'transparent'), ('lexical_declaration', 'supported')},
+    ('n', 1, 5): {('primary_expression', 'transparent'), ('Identifier', 'unknown')},
+    ('s', 2, 5): {('primary_expression', 'transparent'), ('Identifier', 'unknown')},
+    ('n', 2, 15): {('primary_expression', 'transparent'), ('Identifier', 'unknown')},
+    ('n', 3, 1): {('primary_expression', 'transparent'), ('Identifier', 'unknown')},
+    ('1', 1, 9): {('primary_expression', 'transparent'), ('number', 'transparent')},
+    ('TemplateString', 2, 9): {('primary_expression', 'transparent'), ('template_string', 'unknown')},
+}
+actual_pairs = {}
+for group in groups.values():
+    require(len(group) in (1, 2), f'unexpected memberships on entity: {group}')
+    if len(group) == 2:
+        require(group[0][:6] == group[1][:6], f'identity rows disagree: {group}')
+        key = (group[0][0], group[0][2], group[0][3])
+        require(key not in actual_pairs, f'duplicate overlap: {key}')
+        actual_pairs[key] = {(r[6], r[7]) for r in group}
+require(actual_pairs == expected_pairs, f'wrong identity overlaps: {actual_pairs}')
 print('analysis kind inventory: exact fixture rows and extraction checks passed')
 
 if '--mutant' in sys.argv:

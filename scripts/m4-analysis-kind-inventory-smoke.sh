@@ -19,6 +19,7 @@ for query in diagnostics/SuccessfullyExtractedFiles diagnostics/ExtractionErrors
   codeql query run "$ROOT/ql/src/$query.ql" --database="$WORK/db" --search-path="$SEARCH" --output="$WORK/$label.bqrs" --threads=1
   codeql bqrs decode --format=csv "$WORK/$label.bqrs" --output="$WORK/$label.csv"
 done
+codeql bqrs decode --format=json --entities=id,string "$WORK/AnalysisKindInventory.bqrs" --output="$WORK/AnalysisKindInventory.json"
 python3 "$ROOT/scripts/analysis-kind-inventory-verify.py" "$WORK"
 # Deliberately break the union exclusion in an isolated pack copy. The same
 # oracle must detect the resulting loss of the identifier unknown rows.
