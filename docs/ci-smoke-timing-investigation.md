@@ -2,13 +2,12 @@
 
 ## Disposition
 
-Keep the existing aggregate smoke serial during the pilot. The timings
-identify expensive work, but the available measurements do not establish a
-safe, equivalent optimization. In particular, the two comparable hosted runs
-vary substantially despite identical source trees, and the local candidate was
-interrupted and is not comparable to its serial baseline. No speedup or
-coverage reduction is claimed. Issue [#183](https://github.com/lucas-albers-lz4/codeql-ucode/issues/183)
-closed after the reviewed investigation and hosted CI; see the issue closeout for final evidence.
+The hosted workflow uses isolated UCI and remaining-smoke shards plus a
+snapshot job, with a fail-closed `m3-m4-smoke` aggregate. The no-argument
+local runner stays serial. The earlier #183 timing investigation and its
+no-change decision are historical; see the pilot evidence below for the later
+hosted split. Issue [#183](https://github.com/lucas-albers-lz4/codeql-ucode/issues/183)
+closed after the reviewed investigation and hosted CI.
 
 ## Comparable hosted aggregate runs
 
@@ -92,7 +91,7 @@ is one instrumented hosted sample, not an optimization comparison.
   extraction stages before considering any reuse; no security claim follows
   from these timing observations.
 
-- **Parallel execution: no-go on the current evidence.** The aggregate runner
+- **Local parallel execution: historical no-go.** The aggregate runner
   shares mutable CodeQL databases, caches and receipt-writing state across
   smokes. Parallelizing it would require explicit isolation and a reviewed
   concurrency contract. A separate local two-worker UCI candidate was not
@@ -114,9 +113,9 @@ is one instrumented hosted sample, not an optimization comparison.
 - **Reuse or removal of work: not established.** The timing breakdown alone
   cannot show that a smoke or query is redundant. All existing positive and negative controls remain in place.
 
-## Next steps
+## Historical next steps from #183
 
-Keep the sequential workflow and preserve all current checks. If parallelism is
+At that point the recommendation was to keep the sequential workflow and preserve all current checks. If local parallelism is
 revisited, first review an isolated runner with pinned inputs, separate worker
 databases/caches/outputs, exact multiset comparison, signal-safe process-group
 cleanup, a verified CodeQL version, resource accounting, and a live memory
@@ -140,22 +139,21 @@ operator observations, not independently reproducible repository evidence.
 
 ## Hosted isolation pilot
 
-The pilot retains the serial job and adds two isolated smoke jobs and a
+The pilot retained the serial job and added two isolated smoke jobs and a
 snapshot job, activated only by workflow dispatch. One smoke job runs the complete UCI commit wrapper; the other
 runs the remaining wrappers in serial order, including M3 before M4. Each
 smoke job checks the explicit inventory before execution and independently
 installs packs and builds its extractor. The aggregate accepts only success
 from all three jobs. Its name is not evidence of branch protection; the serial
-job remains in place while the pilot is assessed.
+job remained in place during the assessment.
 
 Each job records its event SHA, pull-request head SHA, actual checkout SHA and
 checkout tree. A pull-request checkout can be a synthetic merge: compare all
 job checkouts and trees and record the check-run head separately before calling
 runs equivalent. Compare several matched same-tree serial and pilot runs,
-including setup and queue times, before drawing a speed conclusion. No speedup
-or coverage change is established by adding this pilot.
+including setup and queue times, before drawing a speed conclusion. Adding the pilot alone did not establish a speedup or coverage change.
 
-### Trial procedure
+### Historical trial procedure
 
 After the pilot branch is pushed, dispatch `QL smoke` with the branch ref using
 `gh workflow run ql-smoke.yml --ref <pilot-branch>`. Dispatch again for each
@@ -165,6 +163,23 @@ workflow execution. Verify that every recorded event SHA and checkout SHA equals
 the intended branch commit, and that every checkout tree matches, before
 comparing elapsed times. A dispatch resolves a ref at run creation; it does not
 pin future dispatches if the branch moves. Reject a run with mismatched or
-missing provenance rather than treating it as equivalent. Pull-request events
-continue to run only the existing serial job, including for draft PRs. The
-pilot aggregate is an experimental check and is not a required check.
+missing provenance rather than treating it as equivalent. During the pilot, pull-request events ran only the serial job. The pilot
+aggregate was experimental; its name did not establish branch protection.
+
+## Hosted cutover
+
+The serial and dispatch-only pilot described above are historical. The hosted
+workflow now runs the UCI shard, the remaining smoke shard, and snapshot tests
+on push to main, pull requests, and manual dispatch. The `m3-m4-smoke` job
+requires all three to succeed. Each shard retains an isolated runner and the
+no-argument local smoke runner remains serial. New smoke wrappers must be
+classified in the checked inventory before either shard will run. This change
+does not establish that branch protection requires the check.
+
+### Observations and limits
+
+In [trial 46282819702](https://github.com/lucas-albers-lz4/codeql-ucode/actions/runs/46282819702), all jobs checked out commit `9f856796d4ea79a09a8ccb7c3c87012cece205e6` and tree `3461e549ed8867a25789c7369a78ba034f33b069`. The split aggregate completed 3,879 seconds after dispatch; the serial job completed after 5,682 seconds. An independent audit found the same 67 wrappers in the respective runs and checked the UCI controls and snapshot tests. Total runner-job time increased from 5,678 to 6,344 seconds. Workers used different regions. This is one matched pair, not a guarantee of a typical reduction.
+
+A second split aggregate in [trial 46282830557](https://github.com/lucas-albers-lz4/codeql-ucode/actions/runs/46282830557) completed in 91m58s, 27m19s slower than the first on the same checkout and image. Its serial comparison remains pending audit; do not infer consistency from the split timings alone.
+
+The separate synthetic [hosted control](https://github.com/lucas-albers-lz4/codeql-ucode/actions/runs/46283839587) observed aggregate success for successful jobs and failure for failure and skipped job results. It did not inject a failure into the real CodeQL smokes. Local controls exercise cancellation and missing results, but hosted cancellation has not been observed.

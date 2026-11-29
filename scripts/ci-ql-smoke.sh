@@ -52,7 +52,7 @@ check_codeql_cli() {
 	fi
 }
 
-# Shards are opt-in for the hosted pilot. The serial entrypoint remains dynamic.
+# Shards are selected by the hosted workflow. The serial entrypoint remains dynamic.
 shard="${1:-serial}"
 if [[ $# -gt 1 || ( "$shard" != serial && "$shard" != uci && "$shard" != other ) ]]; then
     echo "usage: $0 [serial|uci|other]" >&2
@@ -60,7 +60,7 @@ if [[ $# -gt 1 || ( "$shard" != serial && "$shard" != uci && "$shard" != other )
 fi
 if [[ "$shard" != serial ]]; then
     if [[ -n "${UCI_COMMIT_PREFLIGHT_ONLY:-}" ]]; then
-        echo "UCI_COMMIT_PREFLIGHT_ONLY is forbidden in the pilot" >&2
+        echo "UCI_COMMIT_PREFLIGHT_ONLY is forbidden in shards" >&2
         exit 1
     fi
     # Candidate names in the established M3, M4 and markup families must
@@ -85,7 +85,7 @@ if [[ "$shard" != serial ]]; then
     } | LC_ALL=C sort > "$actual"
     LC_ALL=C sort scripts/ci-smoke-inventory.txt > "$expected"
     if ! diff -u "$expected" "$actual"; then
-        echo "smoke inventory changed; classify every wrapper before running the pilot" >&2
+        echo "smoke inventory changed; classify every wrapper before running shards" >&2
         exit 1
     fi
 fi
@@ -100,7 +100,7 @@ export CODEQL_UCODE_SMOKE_PACKS_READY="$ROOT"
 
 if [[ "$shard" == uci ]]; then
     # The UCI wrapper expects a previously built extractor, normally supplied by M3.
-    run_timed pilot_extractor_pack_build bash scripts/create-extractor-pack.sh
+    run_timed shard_extractor_pack_build bash scripts/create-extractor-pack.sh
     run_timed m4-uci-commit-model-smoke.sh bash scripts/m4-uci-commit-model-smoke.sh
     exit 0
 fi

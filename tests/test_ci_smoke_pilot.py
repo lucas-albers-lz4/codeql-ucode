@@ -15,15 +15,21 @@ def workflow_contract_errors(source):
 
     jobs = {}
     for match in re.finditer(r'^  ([a-z][a-z0-9-]*):\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)',
-                             source, re.MULTILINE | re.DOTALL):
+                             source.split("jobs:\n", 1)[-1], re.MULTILINE | re.DOTALL):
         jobs[match.group(1)] = match.group(2)
     errors = []
-    aggregate = jobs.get('pilot-aggregate', '')
+    if source.count('  push:\n    branches: [main]\n  pull_request:\n  workflow_dispatch:\n') != 1:
+        errors.append('workflow events')
+    if set(jobs) != {'pilot-uci', 'pilot-other', 'pilot-snapshots', 'm3-m4-smoke'}:
+        errors.append('job identities')
+    if re.search(r'^    name\s*:', source, re.MULTILINE):
+        errors.append('custom job name')
+    aggregate = jobs.get('m3-m4-smoke', '')
     expected_needs = '    needs: [pilot-uci, pilot-other, pilot-snapshots]'
-    if aggregate.splitlines().count("    if: always() && (github.event_name == 'workflow_dispatch')") != 1:
+    if aggregate.splitlines().count('    if: always()') != 1:
         errors.append('aggregate condition')
     for job in ('pilot-uci', 'pilot-other', 'pilot-snapshots'):
-        if jobs.get(job, '').splitlines().count("    if: github.event_name == 'workflow_dispatch'") != 1:
+        if re.search(r'^    if\s*:', jobs.get(job, ''), re.MULTILINE):
             errors.append(f'{job} condition')
     if re.search(r'^ {6,}if\s*:', aggregate, re.MULTILINE):
         errors.append('aggregate step condition')
@@ -36,7 +42,7 @@ def workflow_contract_errors(source):
             errors.append(f'{variable} mapping')
     if aggregate.splitlines().count('        run: bash scripts/ci-smoke-pilot-aggregate.sh') != 1:
         errors.append('aggregate command')
-    for job in ('pilot-uci', 'pilot-other', 'pilot-snapshots', 'pilot-aggregate'):
+    for job in ('pilot-uci', 'pilot-other', 'pilot-snapshots', 'm3-m4-smoke'):
         body = jobs.get(job, '')
         if not body or re.search(r'^\s*continue-on-error\s*:', body, re.MULTILINE):
             errors.append(f'{job} failure propagation')
@@ -159,18 +165,16 @@ class PilotTests(unittest.TestCase):
         workflow = (ROOT / '.github/workflows/ql-smoke.yml').read_text()
         self.assertEqual(workflow_contract_errors(workflow), [])
         mutations = [
-            ("    if: always() && (github.event_name == 'workflow_dispatch')",
-             "    if: always() && (github.event_name == 'workflow_dispatch') && success()", 'aggregate condition'),
+            ('  pull_request:\n', '', 'workflow events'),
+            ('  workflow_dispatch:\n', '', 'workflow events'),
+            ('  push:\n    branches: [main]\n', '', 'workflow events'),
+            ('  pilot-uci:\n', '  pilot-uci:\n    name: m3-m4-smoke\n', 'custom job name'),
+            ('    if: always()', '    if: always() && success()', 'aggregate condition'),
+            ('    if: always()', '    if: success()', 'aggregate condition'),
             ('        run: bash scripts/ci-smoke-pilot-aggregate.sh',
              '        run: bash scripts/ci-smoke-pilot-aggregate.sh || true', 'aggregate command'),
-            ("    if: always() && (github.event_name == 'workflow_dispatch')",
-             "    if: github.event_name == 'workflow_dispatch'", 'aggregate condition'),
-            ("  pilot-uci:\n    if: github.event_name == 'workflow_dispatch'",
-             "  pilot-uci:\n    if: false", 'pilot-uci condition'),
-            ("  pilot-other:\n    if: github.event_name == 'workflow_dispatch'",
-             "  pilot-other:\n    if: false", 'pilot-other condition'),
-            ("  pilot-snapshots:\n    if: github.event_name == 'workflow_dispatch'",
-             "  pilot-snapshots:\n    if: false", 'pilot-snapshots condition'),
+            *[(f'  {job}:\n', f'  {job}:\n    if: false\n', f'{job} condition')
+              for job in ('pilot-uci', 'pilot-other', 'pilot-snapshots')],
             ('      - name: Require every pilot job\n        env:',
              '      - name: Require every pilot job\n        if: false\n        env:', 'aggregate step condition'),
             ('needs.pilot-uci.result', 'needs.pilot-other.result', 'UCI_RESULT mapping'),
@@ -178,14 +182,12 @@ class PilotTests(unittest.TestCase):
             ('needs.pilot-snapshots.result', 'needs.pilot-other.result', 'SNAPSHOT_RESULT mapping'),
             ('    needs: [pilot-uci, pilot-other, pilot-snapshots]',
              '    needs: [pilot-uci, pilot-other]', 'aggregate needs'),
-            ('      - name: Check committed interchange snapshots\n        run: python3 -m unittest discover -s tests -v\n  pilot-aggregate:',
-             '      - name: Check committed interchange snapshots\n        continue-on-error: true\n        run: python3 -m unittest discover -s tests -v\n  pilot-aggregate:',
+            ('      - name: Check committed interchange snapshots\n        run: python3 -m unittest discover -s tests -v\n  m3-m4-smoke:',
+             '      - name: Check committed interchange snapshots\n        continue-on-error: true\n        run: python3 -m unittest discover -s tests -v\n  m3-m4-smoke:',
              'pilot-snapshots failure propagation'),
-            ('      - name: Check committed interchange snapshots\n        run: python3 -m unittest discover -s tests -v\n  pilot-aggregate:',
-             '      - name: Check committed interchange snapshots\n        if: false\n        run: python3 -m unittest discover -s tests -v\n  pilot-aggregate:',
+            ('      - name: Check committed interchange snapshots\n        run: python3 -m unittest discover -s tests -v\n  m3-m4-smoke:',
+             '      - name: Check committed interchange snapshots\n        if: false\n        run: python3 -m unittest discover -s tests -v\n  m3-m4-smoke:',
              'snapshot step condition'),
-            ('        run: bash scripts/ci-smoke-pilot-aggregate.sh',
-             '        run: true', 'aggregate command'),
         ]
         for shard in ('uci', 'other'):
             command = f'        run: bash scripts/ci-ql-smoke.sh {shard}'

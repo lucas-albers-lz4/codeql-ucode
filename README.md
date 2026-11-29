@@ -4,7 +4,7 @@ CodeQL language pack for OpenWrt ucode. Pack names: `lucas-albers-lz4/ucode-all`
 
 Corpus, policy, and reports live in [codeql-openwrt](https://github.com/lucas-albers-lz4/codeql-openwrt). Grammar pin and generator SHA are in that repo's `corpus/lock.json`.
 
-The current findings and no-change disposition for hosted smoke timings are in [the CI smoke timing investigation](docs/ci-smoke-timing-investigation.md).
+The historical timing investigation and later hosted smoke split observations are in [the CI smoke timing investigation](docs/ci-smoke-timing-investigation.md).
 
 ## M1 bootstrap (do not skip steps)
 

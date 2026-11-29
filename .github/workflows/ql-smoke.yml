@@ -10,43 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  m3-m4-smoke:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Record checkout provenance
-        env:
-          EVENT_SHA: ${{ github.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          checkout_sha=$(git rev-parse --verify HEAD)
-          checkout_tree=$(git rev-parse --verify 'HEAD^{tree}')
-          printf 'event_sha=%s pr_head_sha=%s checkout_sha=%s checkout_tree=%s\n' \
-            "$EVENT_SHA" "$PR_HEAD_SHA" "$checkout_sha" "$checkout_tree"
-      - name: Check committed interchange snapshots
-        run: python3 -m unittest discover -s tests -v
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: stable
-      - name: Clone pinned grammar
-        run: bash scripts/clone-grammar.sh
-      - name: Install CodeQL CLI 2.27.4
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p "$HOME/codeql-cli"
-          gh release download v2.27.4 \
-            --repo github/codeql-cli-binaries \
-            --pattern 'codeql-linux64.zip' \
-            --dir /tmp
-          unzip -q /tmp/codeql-linux64.zip -d "$HOME/codeql-cli"
-          echo "$HOME/codeql-cli/codeql" >> "$GITHUB_PATH"
-      - name: CodeQL version
-        run: codeql version
-      - name: M3 smoke (M4 when scripts exist)
-        run: bash scripts/ci-ql-smoke.sh
   pilot-uci:
-    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -80,7 +44,6 @@ jobs:
       - name: Pilot uci smoke shard
         run: bash scripts/ci-ql-smoke.sh uci
   pilot-other:
-    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -114,7 +77,6 @@ jobs:
       - name: Pilot other smoke shard
         run: bash scripts/ci-ql-smoke.sh other
   pilot-snapshots:
-    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -129,9 +91,8 @@ jobs:
             "$EVENT_SHA" "$PR_HEAD_SHA" "$checkout_sha" "$checkout_tree"
       - name: Check committed interchange snapshots
         run: python3 -m unittest discover -s tests -v
-  pilot-aggregate:
-    name: QL smoke pilot aggregate
-    if: always() && (github.event_name == 'workflow_dispatch')
+  m3-m4-smoke:
+    if: always()
     needs: [pilot-uci, pilot-other, pilot-snapshots]
     runs-on: ubuntu-latest
     steps:
