@@ -8,6 +8,8 @@ on:
       - 'Cargo.toml'
       - 'codeql-extractor.yml'
       - 'extractor/**'
+      - 'tools/**'
+      - 'downgrades/**'
       - 'patches/**'
       - 'ql/lib/**'
       - 'ql/src/qlpack.yml'
