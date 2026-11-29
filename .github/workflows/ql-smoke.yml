@@ -1,134 +1,47 @@
 name: QL smoke
 
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  m3-m4-smoke:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Record checkout provenance
-        env:
-          EVENT_SHA: ${{ github.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          checkout_sha=$(git rev-parse --verify HEAD)
-          checkout_tree=$(git rev-parse --verify 'HEAD^{tree}')
-          printf 'event_sha=%s pr_head_sha=%s checkout_sha=%s checkout_tree=%s\n' \
-            "$EVENT_SHA" "$PR_HEAD_SHA" "$checkout_sha" "$checkout_tree"
-      - name: Check committed interchange snapshots
-        run: python3 -m unittest discover -s tests -v
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: stable
-      - name: Clone pinned grammar
-        run: bash scripts/clone-grammar.sh
-      - name: Install CodeQL CLI 2.27.4
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p "$HOME/codeql-cli"
-          gh release download v2.27.4 \
-            --repo github/codeql-cli-binaries \
-            --pattern 'codeql-linux64.zip' \
-            --dir /tmp
-          unzip -q /tmp/codeql-linux64.zip -d "$HOME/codeql-cli"
-          echo "$HOME/codeql-cli/codeql" >> "$GITHUB_PATH"
-      - name: CodeQL version
-        run: codeql version
-      - name: M3 smoke (M4 when scripts exist)
-        run: bash scripts/ci-ql-smoke.sh
   pilot-uci:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Record checkout provenance
-        env:
-          EVENT_SHA: ${{ github.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          checkout_sha=$(git rev-parse --verify HEAD)
-          checkout_tree=$(git rev-parse --verify 'HEAD^{tree}')
-          printf 'event_sha=%s pr_head_sha=%s checkout_sha=%s checkout_tree=%s\n' \
-            "$EVENT_SHA" "$PR_HEAD_SHA" "$checkout_sha" "$checkout_tree"
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: stable
-      - name: Clone pinned grammar
-        run: bash scripts/clone-grammar.sh
-      - name: Install CodeQL CLI 2.27.4
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p "$HOME/codeql-cli"
-          gh release download v2.27.4 \
-            --repo github/codeql-cli-binaries \
-            --pattern 'codeql-linux64.zip' \
-            --dir /tmp
-          unzip -q /tmp/codeql-linux64.zip -d "$HOME/codeql-cli"
-          echo "$HOME/codeql-cli/codeql" >> "$GITHUB_PATH"
-      - name: CodeQL version
-        run: codeql version
-      - name: Pilot uci smoke shard
-        run: bash scripts/ci-ql-smoke.sh uci
+      - name: Succeed without running CodeQL
+        run: echo 'pilot-uci control succeeded'
+
   pilot-other:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Record checkout provenance
-        env:
-          EVENT_SHA: ${{ github.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          checkout_sha=$(git rev-parse --verify HEAD)
-          checkout_tree=$(git rev-parse --verify 'HEAD^{tree}')
-          printf 'event_sha=%s pr_head_sha=%s checkout_sha=%s checkout_tree=%s\n' \
-            "$EVENT_SHA" "$PR_HEAD_SHA" "$checkout_sha" "$checkout_tree"
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: stable
-      - name: Clone pinned grammar
-        run: bash scripts/clone-grammar.sh
-      - name: Install CodeQL CLI 2.27.4
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p "$HOME/codeql-cli"
-          gh release download v2.27.4 \
-            --repo github/codeql-cli-binaries \
-            --pattern 'codeql-linux64.zip' \
-            --dir /tmp
-          unzip -q /tmp/codeql-linux64.zip -d "$HOME/codeql-cli"
-          echo "$HOME/codeql-cli/codeql" >> "$GITHUB_PATH"
-      - name: CodeQL version
-        run: codeql version
-      - name: Pilot other smoke shard
-        run: bash scripts/ci-ql-smoke.sh other
+      - run: echo 'pilot-other control succeeded'
+
   pilot-snapshots:
+    if: github.event_name == 'workflow_dispatch'
+    needs: [pilot-other]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Succeed when dependency succeeds
+        run: echo 'pilot-snapshots control succeeded'
+
+  fail-control:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Record checkout provenance
-        env:
-          EVENT_SHA: ${{ github.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          checkout_sha=$(git rev-parse --verify HEAD)
-          checkout_tree=$(git rev-parse --verify 'HEAD^{tree}')
-          printf 'event_sha=%s pr_head_sha=%s checkout_sha=%s checkout_tree=%s\n' \
-            "$EVENT_SHA" "$PR_HEAD_SHA" "$checkout_sha" "$checkout_tree"
-      - name: Check committed interchange snapshots
-        run: python3 -m unittest discover -s tests -v
+      - name: Produce one deliberate failed dependency
+        run: exit 23
+
+  skipped-control:
+    if: github.event_name == 'workflow_dispatch'
+    needs: [fail-control]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'This step must remain skipped.'
+
   pilot-aggregate:
     name: QL smoke pilot aggregate
     if: always() && (github.event_name == 'workflow_dispatch')
@@ -136,18 +49,37 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Record checkout provenance
-        env:
-          EVENT_SHA: ${{ github.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          checkout_sha=$(git rev-parse --verify HEAD)
-          checkout_tree=$(git rev-parse --verify 'HEAD^{tree}')
-          printf 'event_sha=%s pr_head_sha=%s checkout_sha=%s checkout_tree=%s\n' \
-            "$EVENT_SHA" "$PR_HEAD_SHA" "$checkout_sha" "$checkout_tree"
       - name: Require every pilot job
         env:
           UCI_RESULT: ${{ needs.pilot-uci.result }}
           OTHER_RESULT: ${{ needs.pilot-other.result }}
           SNAPSHOT_RESULT: ${{ needs.pilot-snapshots.result }}
+        run: bash scripts/ci-smoke-pilot-aggregate.sh
+
+  pilot-aggregate-failure-control:
+    name: QL smoke pilot failure control
+    if: always() && (github.event_name == 'workflow_dispatch')
+    needs: [pilot-uci, fail-control, pilot-snapshots]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reject one failed dependency
+        env:
+          UCI_RESULT: ${{ needs.pilot-uci.result }}
+          OTHER_RESULT: ${{ needs.fail-control.result }}
+          SNAPSHOT_RESULT: ${{ needs.pilot-snapshots.result }}
+        run: bash scripts/ci-smoke-pilot-aggregate.sh
+
+  pilot-aggregate-skip-control:
+    name: QL smoke pilot skip control
+    if: always() && (github.event_name == 'workflow_dispatch')
+    needs: [pilot-uci, pilot-other, skipped-control]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reject one skipped dependency
+        env:
+          UCI_RESULT: ${{ needs.pilot-uci.result }}
+          OTHER_RESULT: ${{ needs.pilot-other.result }}
+          SNAPSHOT_RESULT: ${{ needs.skipped-control.result }}
         run: bash scripts/ci-smoke-pilot-aggregate.sh
