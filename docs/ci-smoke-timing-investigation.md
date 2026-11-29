@@ -79,8 +79,8 @@ is one instrumented hosted sample, not an optimization comparison.
   output-schema, cache/artifact accounting and timeout-boundary issues. The
   candidate runner therefore remains unapproved and no expensive query was
   launched.
-- **Combined-query local observation: inconclusive.** One combined-query
-  attempt ended after 1,405.209 s with exit 130. The retained standalone serial
+- **Combined-query local observation: inconclusive.** One combined query-run
+  command ended after 1,405.209 s with exit 130. The retained standalone serial
   full resolve/query/decode baseline was 1,041.946 s. The attempt is not an
   equivalent completed comparison: it was interrupted, used a different query
   form, and did not establish result equivalence. Cache behavior and final
@@ -105,9 +105,11 @@ attributing differences to a change.
 
 The hosted runs' logs can be retrieved and inspected with
 `gh run view <run-id> --repo lucas-albers-lz4/codeql-ucode --log`; this does
-not make the original hosted runs reproducible. The corresponding analysis
-procedure is in [`scripts/ci-smoke-timings.py`](../scripts/ci-smoke-timings.py),
-and the instrumentation changes are in
+not make the original hosted runs reproducible. The `TIMING END` and
+`UCI_COMMAND_TIMING` records in those logs provide the measurements above.
+[`scripts/ci-smoke-timings.py`](../scripts/ci-smoke-timings.py) estimates
+earlier runs from banner gaps; it does not parse these timing records. The
+instrumentation changes are in
 [PR #185](https://github.com/lucas-albers-lz4/codeql-ucode/pull/185) and
 [PR #187](https://github.com/lucas-albers-lz4/codeql-ucode/pull/187).
 The local interrupted attempt and candidate-review packet remain in scratch
