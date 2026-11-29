@@ -1,4 +1,5 @@
 scripts/m3-smoke.sh
+scripts/m4-analysis-kind-inventory-smoke.sh
 scripts/m4-arrow-cfgscope-smoke.sh
 scripts/m4-backend-declarations-smoke.sh
 scripts/m4-block-device-smoke.sh
