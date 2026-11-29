@@ -52,6 +52,44 @@ check_codeql_cli() {
 	fi
 }
 
+# Shards are selected by the hosted workflow. The serial entrypoint remains dynamic.
+shard="${1:-serial}"
+if [[ $# -gt 1 || ( "$shard" != serial && "$shard" != uci && "$shard" != other ) ]]; then
+    echo "usage: $0 [serial|uci|other]" >&2
+    exit 2
+fi
+if [[ "$shard" != serial ]]; then
+    if [[ -n "${UCI_COMMIT_PREFLIGHT_ONLY:-}" ]]; then
+        echo "UCI_COMMIT_PREFLIGHT_ONLY is forbidden in shards" >&2
+        exit 1
+    fi
+    # Candidate names in the established M3, M4 and markup families must
+    # be classified as aggregate entrypoints or known implementation helpers.
+    for s in scripts/m3-smoke.sh scripts/m3-smoke.py scripts/m3-*-smoke.sh scripts/m3-*-smoke.py \
+             scripts/m4-smoke.sh scripts/m4-smoke.py scripts/m4-*-smoke.sh scripts/m4-*-smoke.py \
+             scripts/markup-*-smoke.sh scripts/markup-*-smoke.py; do
+        [[ -f "$s" ]] || continue
+        case "$s" in
+            scripts/markup-call-controls-smoke.py|scripts/m4-receiver-alias-smoke.py|scripts/m4-receiver-direct-copy-smoke.py|scripts/m4-wol-query-local-smoke.py) ;;
+            *) if ! grep -Fxq "$s" scripts/ci-smoke-inventory.txt; then
+                echo "unclassified smoke candidate: $s" >&2; exit 1
+               fi ;;
+        esac
+    done
+    # Compare the complete discovered wrapper inventory against the reviewed list.
+    # Both shards perform this check before executing any smoke.
+    actual=$(mktemp)
+    expected=$(mktemp)
+    trap 'rm -f "$actual" "$expected"' EXIT
+    { for s in scripts/m3-smoke.sh scripts/markup-ast-smoke.py scripts/markup-cfg-smoke.py scripts/markup-creation-smoke.py scripts/markup-association-smoke.py scripts/m4-smoke.sh scripts/m4-*-smoke.sh; do [[ ! -f "$s" ]] || printf '%s\n' "$s"; done
+    } | LC_ALL=C sort > "$actual"
+    LC_ALL=C sort scripts/ci-smoke-inventory.txt > "$expected"
+    if ! diff -u "$expected" "$actual"; then
+        echo "smoke inventory changed; classify every wrapper before running shards" >&2
+        exit 1
+    fi
+fi
+
 run_timed codeql_cli_check check_codeql_cli
 
 # Readiness belongs to this invocation, never a previous run or caller.
@@ -59,6 +97,13 @@ unset CODEQL_UCODE_SMOKE_PACKS_READY
 source "$ROOT/scripts/ql-smoke-pack-install.sh"
 run_timed smoke_pack_install install_smoke_packs
 export CODEQL_UCODE_SMOKE_PACKS_READY="$ROOT"
+
+if [[ "$shard" == uci ]]; then
+    # The UCI wrapper expects a previously built extractor, normally supplied by M3.
+    run_timed shard_extractor_pack_build bash scripts/create-extractor-pack.sh
+    run_timed m4-uci-commit-model-smoke.sh bash scripts/m4-uci-commit-model-smoke.sh
+    exit 0
+fi
 
 echo "== M3 smoke =="
 run_timed m3_smoke bash scripts/m3-smoke.sh
@@ -87,6 +132,7 @@ if [[ ${#m4_scripts[@]} -eq 0 ]]; then
 fi
 
 for s in "${m4_scripts[@]}"; do
+    if [[ "$shard" == other && "$s" == scripts/m4-uci-commit-model-smoke.sh ]]; then continue; fi
 	echo "== $(basename "$s") =="
 	run_timed "$(basename "$s")" bash "$s"
 done
