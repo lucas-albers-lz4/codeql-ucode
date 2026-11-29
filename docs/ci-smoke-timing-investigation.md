@@ -17,8 +17,9 @@ CodeQL CLI 2.27.4 and recorded the same GitHub Actions image, `ubuntu-26.04`,
 version `20261122.9.1` (release `ubuntu26/20261122.9`). For a pull-request run,
 the workflow event head and the commit checked out by Actions are different:
 the first run's event head is the PR commit, while Actions checked out the PR
-merge commit. The second run is a push on that merge commit. Their checked-out
-commits have the same tree. These are two observations on hosted runners, not
+merge commit. The second run checked out the main-branch merge commit created
+when #185 merged. These distinct commits have the same tree. The runs are two
+observations on hosted runners, not
 repeated trials on a controlled machine.
 
 | Run | Event | Event head | Checked-out commit (tree) | Aggregate smoke step | Slowest smokes |
