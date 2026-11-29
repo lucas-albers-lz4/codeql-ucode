@@ -138,3 +138,34 @@ instrumentation changes are in
 The local interrupted attempt and candidate-review packet remain in scratch
 storage rather than repository history; their figures and review findings are
 operator observations, not independently reproducible repository evidence.
+
+## Hosted isolation pilot
+
+The pilot retains the serial job and adds two isolated smoke jobs and a
+snapshot job, activated only by workflow dispatch. One smoke job runs the complete UCI commit wrapper; the other
+runs the remaining wrappers in serial order, including M3 before M4. Each
+smoke job checks the explicit inventory before execution and independently
+installs packs and builds its extractor. The aggregate accepts only success
+from all three jobs. Its name is not evidence of branch protection; the serial
+job remains in place while the pilot is assessed.
+
+Each job records its event SHA, pull-request head SHA, actual checkout SHA and
+checkout tree. A pull-request checkout can be a synthetic merge: compare all
+job checkouts and trees and record the check-run head separately before calling
+runs equivalent. Compare several matched same-tree serial and pilot runs,
+including setup and queue times, before drawing a speed conclusion. No speedup
+or coverage change is established by adding this pilot.
+
+### Trial procedure
+
+After the pilot branch is pushed, dispatch `QL smoke` with the branch ref using
+`gh workflow run ql-smoke.yml --ref <pilot-branch>`. Dispatch again for each
+matched trial; do not move the branch between trials. Record the branch head
+before each dispatch and the run ID. The serial and pilot jobs run in the same
+workflow execution. Verify that every recorded event SHA and checkout SHA equals
+the intended branch commit, and that every checkout tree matches, before
+comparing elapsed times. A dispatch resolves a ref at run creation; it does not
+pin future dispatches if the branch moves. Reject a run with mismatched or
+missing provenance rather than treating it as equivalent. Pull-request events
+continue to run only the existing serial job, including for draft PRs. The
+pilot aggregate is an experimental check and is not a required check.
