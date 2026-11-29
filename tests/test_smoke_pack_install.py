@@ -1,6 +1,7 @@
 """Exercise the real aggregate runner with cheap child smokes and a fake CLI."""
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -155,6 +156,27 @@ printf '%s\\n' "$3" >> "$INSTALL_LOG"
         path = self.root / name
         return path.read_text().splitlines() if path.exists() else []
 
+    def timing_line(self, result, name, outcome, status):
+        pattern = re.compile(rf"TIMING END name={re.escape(name)} outcome={outcome} "
+                             rf"elapsed_seconds=\d+ exit_code={status}")
+        self.assertTrue(any(pattern.fullmatch(line) for line in result.stdout.splitlines()),
+                        result.stdout)
+
+    def fail_timing_printf(self, pattern, status=98, occurrence=1):
+        runner = self.root / "scripts/ci-ql-smoke.sh"
+        source = runner.read_text()
+        marker = "run_timed codeql_cli_check check_codeql_cli\n"
+        self.assertEqual(source.count(marker), 1)
+        override = ("timing_failure_count=0\n"
+                    "printf() {\n"
+                    f"    if [[ \"$1\" == '{pattern}' ]]; then\n"
+                    "        timing_failure_count=$((timing_failure_count + 1))\n"
+                    f"        if (( timing_failure_count == {occurrence} )); then return {status}; fi\n"
+                    "    fi\n"
+                    "    builtin printf \"$@\"\n"
+                    "}\n")
+        runner.write_text(source.replace(marker, override + marker))
+
     def test_aggregate_installs_once_and_preserves_order(self):
         result = self.run_script("ci-ql-smoke.sh",
                                  CODEQL_UCODE_SMOKE_PACKS_READY=str(self.root))
@@ -165,6 +187,13 @@ printf '%s\\n' "$3" >> "$INSTALL_LOG"
                          "markup-cfg-smoke.py", "markup-creation-smoke.py", "markup-association-smoke.py", "m4-smoke.sh",
                          "m4-block-device-smoke.sh", "m3-smoke.sh",
                          "issue155-mkdir-ci.py", "issue155-namespace-ci.py", "issue155-open-read-ci.py", "issue155-open-wx-ci.py", "issue155-rename-ci.py", "m4-request-args-scope-smoke.sh", "issue155-stat-ci.py", "issue53-uci-commit-ci.py", "uci-helper-observation-smoke.py", "m4-z-after-smoke.sh"])
+        for phase in ("codeql_cli_check", "smoke_pack_install", "m3_smoke",
+                      "markup_ast_smoke", "markup_cfg_smoke", "markup_creation_smoke",
+                      "markup_association_smoke", "m4-smoke.sh",
+                      "m4-block-device-smoke.sh", "m4-request-args-scope-smoke.sh"):
+            with self.subTest(phase=phase):
+                self.assertIn(f"TIMING START name={phase}", result.stdout)
+                self.timing_line(result, phase, "PASS", 0)
 
     def test_aggregate_propagates_child_failures(self):
         for child, status, trace in (
@@ -186,11 +215,37 @@ fi
                 try:
                     result = self.run_script("ci-ql-smoke.sh")
                     self.assertEqual(result.returncode, status, result.stderr)
+                    timing_name = "m3_smoke" if child == "m3-smoke.sh" else child
+                    self.timing_line(result, timing_name, "FAIL", status)
                     self.assertEqual(self.lines("smokes"), trace)
                     self.assertEqual(self.lines("installs"),
                                      [str(self.root / "ql/lib"), str(self.root / "ql/src")])
                 finally:
                     script.write_text(original)
+
+    def test_failed_end_report_preserves_smoke_failure_status(self):
+        child = self.root / "scripts/m3-smoke.sh"
+        child.write_text(child.read_text() + "exit 37\n")
+        self.fail_timing_printf(
+            "TIMING END name=%s outcome=FAIL elapsed_seconds=%s exit_code=%s\\n")
+        result = self.run_script("ci-ql-smoke.sh")
+        self.assertEqual(result.returncode, 37, result.stderr)
+        self.assertEqual(self.lines("smokes"), ["m3-smoke.sh"])
+
+    def test_successful_smoke_fails_if_end_report_fails(self):
+        self.fail_timing_printf(
+            "TIMING END name=%s outcome=PASS elapsed_seconds=%s exit_code=0\\n",
+            occurrence=3)
+        result = self.run_script("ci-ql-smoke.sh")
+        self.assertEqual(result.returncode, 98, result.stderr)
+        self.assertEqual(self.lines("smokes"), ["m3-smoke.sh"])
+
+    def test_start_report_failure_stops_before_smoke(self):
+        self.fail_timing_printf("TIMING START name=%s\\n")
+        result = self.run_script("ci-ql-smoke.sh")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(self.lines("installs"), [])
+        self.assertEqual(self.lines("smokes"), [])
 
     def test_scope_installer_uses_pinned_cli_override(self):
         script = self.root / "scripts/m4-request-args-scope-smoke.sh"
@@ -305,6 +360,7 @@ exit 29
                 (self.root / "installs").unlink(missing_ok=True)
                 result = self.run_script("ci-ql-smoke.sh", FAIL_PACK=pack)
                 self.assertEqual(result.returncode, 23)
+                self.timing_line(result, "smoke_pack_install", "FAIL", 23)
                 self.assertEqual(len(self.lines("installs")), count)
                 self.assertEqual(self.lines("smokes"), [])
 
