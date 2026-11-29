@@ -14,15 +14,17 @@ remains open pending review and required CI.
 
 Both runs instrumented each smoke and the relevant setup phases. They used
 CodeQL CLI 2.27.4 and recorded the same GitHub Actions image, `ubuntu-26.04`,
-release `ubuntu26/20261122.9`. The source trees are identical: the second run
-is a merge commit whose tree matches the first run's tree (the comparison
-commits share their parent). These are two observations on hosted runners,
-not repeated trials on a controlled machine.
+version `20261122.9.1` (release `ubuntu26/20261122.9`). For a pull-request run,
+the workflow event head and the commit checked out by Actions are different:
+the first run's event head is the PR commit, while Actions checked out the PR
+merge commit. The second run is a push on that merge commit. Their checked-out
+commits have the same tree. These are two observations on hosted runners, not
+repeated trials on a controlled machine.
 
-| Run | Checked-out revision | Aggregate smoke step | Slowest smokes |
-| --- | --- | ---: | --- |
-| [46208968554](https://github.com/lucas-albers-lz4/codeql-ucode/actions/runs/46208968554) | `b46fea2328b40bb5a1edc57593ad850f931fc0b7` | 7,083 s (1:58:03) | UCI commit 1,991 s; setlocaltime 557 s; backend declarations 511 s |
-| [46218958677](https://github.com/lucas-albers-lz4/codeql-ucode/actions/runs/46218958677) | `10a6f7cf367f5207d683740e76fc7f7c15e5f214` | 5,351 s (1:29:11) | UCI commit 1,512 s; setlocaltime 529 s; backend declarations 385 s |
+| Run | Event | Event head | Checked-out commit (tree) | Aggregate smoke step | Slowest smokes |
+| --- | --- | --- | --- | ---: | --- |
+| [46208968554](https://github.com/lucas-albers-lz4/codeql-ucode/actions/runs/46208968554) | Pull request #185 | `b46fea2328b40bb5a1edc57593ad850f931fc0b7` | `a44ed7041971b51ae927ced03eba19091ffa73b9` (`c27050e9fe4f56e863d12b9a7c772155f53a0d2e`) | 7,083 s (1:58:03) | UCI commit 1,991 s; setlocaltime 557 s; backend declarations 511 s |
+| [46218958677](https://github.com/lucas-albers-lz4/codeql-ucode/actions/runs/46218958677) | Push to main | `10a6f7cf367f5207d683740e76fc7f7c15e5f214` | `10a6f7cf367f5207d683740e76fc7f7c15e5f214` (`c27050e9fe4f56e863d12b9a7c772155f53a0d2e`) | 5,351 s (1:29:11) | UCI commit 1,512 s; setlocaltime 529 s; backend declarations 385 s |
 
 Each run passed all 69 instrumented smoke intervals. The UCI commit smoke was
 the largest in both. Its 479-second difference and the 1,732-second aggregate
@@ -39,11 +41,15 @@ Merged [PR #187](https://github.com/lucas-albers-lz4/codeql-ucode/pull/187)
 added command-level timing to the UCI commit smoke without changing its
 commands or query logic. Hosted run
 [46219525912](https://github.com/lucas-albers-lz4/codeql-ucode/actions/runs/46219525912)
-used revision `deb327ef8e24faad8365f4d1a093e8a5da9cff2c` and the same recorded
-Ubuntu image release. The smoke reported 1,997 s total. Eight mutation query
-runs account for 1,535.56 s of query evaluation:
+was a pull-request event for #187 with event head
+`deb327ef8e24faad8365f4d1a093e8a5da9cff2c`. Actions checked out merge commit
+`0ff521a58272d0ed70cee1ee834836c601cb4c5a`, whose first parent is main commit
+`10a6f7cf367f5207d683740e76fc7f7c15e5f214` and whose tree is
+`b446bf15cf3fd539271396c3b2e693820a96cca5`. It used the same recorded Ubuntu
+image version. The smoke reported 1,997 s total. Eight mutation query runs
+account for 1,535.56 s:
 
-| Mutant query | Query evaluation |
+| Mutant query | `codeql query run` elapsed |
 | --- | ---: |
 | `mutant_module` | 181.06 s |
 | `mutant_alias` | 186.33 s |
@@ -54,11 +60,11 @@ runs account for 1,535.56 s of query evaluation:
 | `mutant_cardinality` | 187.83 s |
 | `mutant_receiver-write` | 181.26 s |
 
-The largest of these was `mutant_optional-call`. These are individual
-`codeql query run` elapsed times; they do not separate compilation from
-evaluation. Resolver, non-mutant query, decode and other smoke work contributes
-to the 1,997-second smoke total. This is one instrumented hosted sample, not an
-optimization comparison.
+The largest of these was `mutant_optional-call`. Each value measures the full
+`codeql query run` command, including any compilation and setup performed by
+that command; it does not isolate evaluator time. Resolver, non-mutant query,
+decode and other smoke work contributes to the 1,997-second smoke total. This
+is one instrumented hosted sample, not an optimization comparison.
 
 ## Candidate assessment
 
@@ -76,10 +82,11 @@ optimization comparison.
   attempt ended after 1,405.209 s with exit 130. The retained standalone serial
   full resolve/query/decode baseline was 1,041.946 s. The attempt is not an
   equivalent completed comparison: it was interrupted, used a different query
-  form, and did not establish result equivalence. Cache behavior and database
-  growth also differed (the combined database grew to about 29 GiB; standalone
-  runs retained about 9 MiB of query database growth). Do not infer a speedup
-  or slowdown from these figures.
+  form, and did not establish result equivalence. Cache behavior and final
+  database sizes also differed. Do not infer a speedup or slowdown from these
+  figures. The standalone database was about 8 MiB
+  before the run and 9 MiB afterward; that final-size observation is not a
+  measured 1 MiB growth value. The combined database reached about 29 GiB.
 - **Reuse or removal of work: not established.** The timing breakdown alone
   cannot show that a smoke or query is redundant. All required positive and
   negative controls remain in place.
@@ -95,10 +102,13 @@ inputs and report the full resolve-to-decode interval as well as each query
 cost. For hosted timing, gather more exact-tree-identical samples before
 attributing differences to a change.
 
-The hosted runs are reproducible through the run log command
-`gh run view <run-id> --repo lucas-albers-lz4/codeql-ucode --log` and the
-instrumentation in [PR #185](https://github.com/lucas-albers-lz4/codeql-ucode/pull/185)
-and [PR #187](https://github.com/lucas-albers-lz4/codeql-ucode/pull/187).
+The hosted runs' logs can be retrieved and inspected with
+`gh run view <run-id> --repo lucas-albers-lz4/codeql-ucode --log`; this does
+not make the original hosted runs reproducible. The corresponding analysis
+procedure is in [`scripts/ci-smoke-timings.py`](../scripts/ci-smoke-timings.py),
+and the instrumentation changes are in
+[PR #185](https://github.com/lucas-albers-lz4/codeql-ucode/pull/185) and
+[PR #187](https://github.com/lucas-albers-lz4/codeql-ucode/pull/187).
 The local interrupted attempt and candidate-review packet remain in scratch
 storage rather than repository history; their figures and review findings are
 operator observations, not independently reproducible repository evidence.
