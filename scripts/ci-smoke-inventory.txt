@@ -21,6 +21,7 @@ scripts/m4-imported-fs-readlink-smoke.sh
 scripts/m4-init-action-guard-smoke.sh
 scripts/m4-jump-local-smoke.sh
 scripts/m4-luci-sys-status-exec-smoke.sh
+scripts/m4-markup-bridge-smoke.sh
 scripts/m4-mkdir-model-smoke.sh
 scripts/m4-models-callee-smoke.sh
 scripts/m4-models-fs-popen-smoke.sh
