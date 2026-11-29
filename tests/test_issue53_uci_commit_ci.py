@@ -123,5 +123,86 @@ class RawEdgeIdentityTests(unittest.TestCase):
             ci.verify_distinct_declaration_owners("fixture", 1, 2, parent)
 
 
+class CommandTimingTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.log_dir = Path(self.tmp.name)
+        self.patch = patch.object(ci.common, "LOG_DIR", self.log_dir)
+        self.patch.start()
+        self.addCleanup(self.patch.stop)
+
+    def test_success_timing_preserves_command_and_reports_phase(self):
+        def successful_run(*args, env=None):
+            (self.log_dir / "000.exit").write_text("0\n")
+            return "decoded"
+
+        with patch.object(ci.common, "run", side_effect=successful_run) as runner:
+            result = ci.timed_run("codeql", "query", "run", "candidate.ql", env={"A": "b"})
+        self.assertEqual(result, "decoded")
+        runner.assert_called_once_with("codeql", "query", "run", "candidate.ql", env={"A": "b"})
+        record = json.loads((self.log_dir / "000.timing.json").read_text())
+        self.assertEqual(record["argv"], ["codeql", "query", "run", "candidate.ql"])
+        self.assertEqual(record["phase"], "query_evaluation")
+        self.assertEqual(record["outcome"], "success")
+        self.assertEqual(record["exit_code"], 0)
+        self.assertGreaterEqual(record["elapsed_seconds"], 0)
+
+    def test_failed_command_keeps_exception_and_records_exit(self):
+        def failed_run(*args, env=None):
+            (self.log_dir / "000.exit").write_text("17\n")
+            raise RuntimeError("command failed (17)")
+
+        with patch.object(ci.common, "run", side_effect=failed_run):
+            with self.assertRaisesRegex(RuntimeError, r"command failed \(17\)"):
+                ci.timed_run("codeql", "bqrs", "decode", "result.bqrs")
+        record = json.loads((self.log_dir / "000.timing.json").read_text())
+        self.assertEqual(record["phase"], "result_decode")
+        self.assertEqual(record["outcome"], "failed")
+        self.assertEqual(record["exit_code"], 17)
+
+    def test_failed_command_exception_survives_broken_timing_destinations(self):
+        original_write_text = Path.write_text
+
+        def failed_run(*args, env=None):
+            original_write_text(self.log_dir / "000.exit", "17\n")
+            raise RuntimeError("original child failure")
+
+        with (
+            patch.object(ci.common, "run", side_effect=failed_run),
+            patch.object(Path, "write_text", side_effect=OSError("sidecar unavailable")),
+            patch.object(
+                ci, "print", side_effect=OSError("stdout unavailable"), create=True
+            ) as printer,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "original child failure"):
+                ci.timed_run("codeql", "query", "run", "candidate.ql")
+        printer.assert_called_once()
+
+    def test_success_raises_first_reporting_error_after_both_attempts(self):
+        def successful_run(*args, env=None):
+            (self.log_dir / "000.exit").write_text("0\n")
+            return "decoded"
+
+        writes = []
+        original_write_text = Path.write_text
+
+        def fail_sidecar(path, *args, **kwargs):
+            if path.name == "000.timing.json":
+                writes.append(path.name)
+                raise OSError("sidecar unavailable")
+            return original_write_text(path, *args, **kwargs)
+
+        with (
+            patch.object(ci.common, "run", side_effect=successful_run),
+            patch.object(Path, "write_text", fail_sidecar),
+            patch.object(ci, "print") as printer,
+        ):
+            with self.assertRaisesRegex(OSError, "sidecar unavailable"):
+                ci.timed_run("codeql", "query", "run", "candidate.ql")
+        self.assertEqual(writes, ["000.timing.json"])
+        printer.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

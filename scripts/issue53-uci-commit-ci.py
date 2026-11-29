@@ -9,6 +9,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -571,10 +572,81 @@ def verify_mutation_witnesses(expected, bypath, results, node, targets):
     )
 
 
+def timed_run(*args, env=None):
+    """Run through the shared receipt writer and add issue53-local timing.
+
+    Reporting is best-effort after a failed child so it cannot hide the
+    command's original exception. After a successful child, report failures
+    are raised (after attempting both the sidecar and stdout destinations).
+    """
+    argv = [str(x) for x in args]
+    log_dir = common.LOG_DIR
+    require(log_dir is not None, "command log not initialized")
+    index = len(list(log_dir.glob("*.argv.json")))
+    prefix = f"{index:03d}"
+    started = time.monotonic()
+    outcome = "success"
+    error = None
+    try:
+        return common.run(*args, env=env)
+    except BaseException as exc:
+        outcome = "failed"
+        error = exc
+        raise
+    finally:
+        elapsed = time.monotonic() - started
+        exit_path = log_dir / f"{prefix}.exit"
+        try:
+            exit_code = int(exit_path.read_text().strip()) if exit_path.exists() else None
+        except BaseException as exc:
+            exit_code = None
+            report_errors = [exc]
+        else:
+            report_errors = []
+        if error is not None and exit_code is None:
+            outcome = "runner_error"
+        operation = argv[1:3]
+        if operation[:1] == ["resolve"]:
+            phase = "query_resolution"
+        elif operation == ["query", "compile"]:
+            phase = "query_compile"
+        elif operation == ["database", "init"]:
+            phase = "database_init"
+        elif operation == ["database", "index-files"]:
+            phase = "database_index"
+        elif operation == ["database", "finalize"]:
+            phase = "database_finalize"
+        elif operation == ["query", "run"]:
+            phase = "query_evaluation"
+        elif operation == ["bqrs", "decode"]:
+            phase = "result_decode"
+        else:
+            phase = "other"
+        record = {
+            "argv": argv,
+            "phase": phase,
+            "elapsed_seconds": round(elapsed, 6),
+            "outcome": outcome,
+            "exit_code": exit_code,
+        }
+        try:
+            (log_dir / f"{prefix}.timing.json").write_text(
+                json.dumps(record, indent=2) + "\n"
+            )
+        except BaseException as exc:
+            report_errors.append(exc)
+        try:
+            print("UCI_COMMAND_TIMING " + json.dumps(record, sort_keys=True), flush=True)
+        except BaseException as exc:
+            report_errors.append(exc)
+        if error is None and report_errors:
+            raise report_errors[0]
+
+
 def execute(base):
     common.LOG_DIR = base / "commands"
     common.LOG_DIR.mkdir()
-    run = common.run
+    run = timed_run
     stage = base / "stage"
     stage.mkdir()
     entries = stage_inputs(stage)
