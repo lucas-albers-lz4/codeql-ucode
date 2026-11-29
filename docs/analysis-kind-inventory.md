@@ -13,8 +13,9 @@ taint, query coverage, or runtime behavior. `transparent` means the named
 membership is treated here as a wrapper, structural marker, or a leaf without a value node under the cited rule, not that its descendants are safe. `unknown` includes the template
 boundary and every concrete kind not individually named here. A future kind or
 unrecognized kind is therefore not silently treated as supported. Results
-reflect only successfully extracted database contents; run extraction
-receipt and error checks separately. The inventory does not establish whether a
+include stored AST nodes, including partial syntax from files with extraction
+errors. Check the routing receipt, `SuccessfullyExtractedFiles`, and
+`ExtractionErrors` separately. The inventory does not establish whether a
 query's traversal crossed a node or explain a missing path.
 
 | Policy | Named kinds | Basis and limit |
@@ -33,8 +34,9 @@ The full 29-name policy is a versioned, explicit list in
 gets an unknown row; the union cannot mask it. A concrete named kind has its
 named row and may also have a union row. Unknown concrete kinds use the raw
 Tree-sitter wrapper's primary QL class name, not a claim to recover the original
-grammar spelling. Nodes without a stored location cannot appear in the table;
-extraction failures and omitted files are not represented by syntax rows.
+grammar spelling. Nodes without a stored location cannot appear in the table.
+Extraction errors and omitted files have no dedicated inventory row; a file
+with an error can nevertheless contribute stored syntax rows.
 
 This is an inventory component for a possible later query-specific diagnostic,
 not that diagnostic. No production flow or markup behavior is changed. Refs #181.
