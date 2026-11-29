@@ -72,14 +72,15 @@ is one instrumented hosted sample, not an optimization comparison.
 
 ## Candidate assessment
 
-- **Parameter-node / parameter-position build reuse: no change.** The wrapper
-  times were 55/37 seconds in run 46208968554 and 39/28 seconds in run
-  46218958677. The scripts use the same fixture inventory and include options,
-  but these wrapper totals do not expose how much extractor build work overlaps;
-  any saving is bounded by the shorter wrapper, and actual extraction savings
-  are unknown. Reusing a pack would need to preserve the exact per-smoke build
-  contract and be validated through route, diagnostics and full-output
-  equivalence, which these logs do not establish. Keep both smoke invocations.
+- **Parameter-node / parameter-position extraction reuse: no change.** The
+  wrapper times were 55/37 seconds in run 46208968554 and 39/28 seconds in run
+  46218958677. Each hosted log shows one extractor-pack build inside M3 before
+  these smokes; both parameter smokes use that already-built executable pack.
+  There is no duplicate pack build between them, so these timings support no
+  build-reuse saving claim. The scripts use the same fixture inventory and
+  include options, but their wrapper totals do not isolate extraction cost.
+  Any potential extraction reuse is unmeasured and would need route,
+  diagnostics and full-output equivalence checks. Keep both smoke invocations.
 - **Backend declarations / setlocaltime extraction reuse: no change.** Both
   use the same luci fixture bytes, but the backend smoke selects it with a glob
   include and setlocaltime uses a literal include. Their temporary roots differ
