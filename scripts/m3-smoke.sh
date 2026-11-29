@@ -33,7 +33,9 @@ build_extractor_pack() {
 	fi
 }
 
-if [[ ! -x "$PACK/tools/linux64/extractor" ]]; then
+source "$ROOT/scripts/smoke-extractor-platform.sh"
+platform="$(smoke_extractor_platform "$OSTYPE")"
+if [[ ! -x "$PACK/tools/$platform/extractor" ]]; then
 	echo "== create-extractor-pack =="
 	build_extractor_pack
 fi

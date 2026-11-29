@@ -54,7 +54,10 @@ def linux_only_hard_failure(text):
             return True
         if block not in (["bash scripts/create-extractor-pack.sh"],
                          ['echo "== create-extractor-pack =="',
-                          'bash scripts/create-extractor-pack.sh']):
+                          'bash scripts/create-extractor-pack.sh'],
+                         ["build_extractor_pack"],
+                         ['echo "== create-extractor-pack =="',
+                          'build_extractor_pack']):
             return True
     return False
 

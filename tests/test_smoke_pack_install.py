@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -377,12 +378,19 @@ exit 29
 set -euo pipefail
 printf 'create-extractor-pack.sh\\n' >> "$BUILD_LOG"
 if [[ "${FAIL_BUILD:-}" ]]; then exit 31; fi
-mkdir -p extractor-pack/tools/linux64
-touch extractor-pack/tools/linux64/extractor
-chmod +x extractor-pack/tools/linux64/extractor
+case "$OSTYPE" in
+  darwin*) platform=osx64 ;;
+  linux-gnu*) platform=linux64 ;;
+  *) exit 32 ;;
+esac
+mkdir -p "extractor-pack/tools/$platform"
+touch "extractor-pack/tools/$platform/extractor"
+chmod +x "extractor-pack/tools/$platform/extractor"
 ''')
         self.env["BUILD_LOG"] = str(self.root / "builds")
-        (self.root / "extractor-pack/tools/linux64/extractor").unlink()
+        platform = "osx64" if sys.platform == "darwin" else "linux64"
+        extractor = self.root / "extractor-pack" / "tools" / platform / "extractor"
+        extractor.unlink()
 
         passed = self.run_script("m3-smoke.sh")
         self.assertEqual(passed.returncode, 0, passed.stderr)
@@ -391,7 +399,7 @@ chmod +x extractor-pack/tools/linux64/extractor
                         passed.stdout.index("TIMING END name=m3_extractor_pack_build"))
         self.assertEqual(self.lines("builds"), ["create-extractor-pack.sh"])
 
-        (self.root / "extractor-pack/tools/linux64/extractor").unlink()
+        extractor.unlink()
         failed = self.run_script("m3-smoke.sh", FAIL_BUILD="1")
         self.assertEqual(failed.returncode, 31, failed.stderr)
         self.timing_line(failed, "m3_extractor_pack_build", "FAIL", 31)
