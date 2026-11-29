@@ -13,16 +13,21 @@ QUERY = ROOT / 'ql/src/testing/issue182-bridge'
 EXPECTED = {'positive.uc', 'positive.ut', 'near-miss.uc', 'near-miss.ut', 'dynamic.uc',
             'unknown-receiver.uc', 'scope-variable.uc', 'include.uc', 'include.ut', 'shadow.uc',
             'shadow.ut', 'malformed.uc', 'malformed.ut', 'duplicate-key.uc', 'spread.uc',
-            'computed.uc', 'wrong-path.uc', 'dispatcher.uc', 'error500.ut'}
+            'computed.uc', 'wrong-path.uc', 'dispatcher.uc',
+            'modules/luci-base/ucode/template/error500.ut', 'modules/luci-base/ucode/template/error404.ut',
+            'decoy/error500.ut', 'source-dynamic.uc', 'source-unsupported.uc', 'source-missing.uc'}
 STATUSES = {'positive.uc': 'conditional_witness', 'near-miss.uc': 'explicit_scope_name_absent_inherited_unknown',
             'dynamic.uc': 'inconclusive_dynamic_path', 'unknown-receiver.uc': 'inconclusive_receiver',
             'wrong-path.uc': 'inconclusive_mapping', 'scope-variable.uc': 'inconclusive_scope',
             'duplicate-key.uc': 'inconclusive_scope', 'spread.uc': 'inconclusive_scope',
             'computed.uc': 'inconclusive_scope', 'include.uc': 'inconclusive_template_remainder',
             'shadow.uc': 'inconclusive_template_remainder', 'malformed.uc': 'inconclusive_diagnostics',
-            'dispatcher.uc': 'inconclusive_template_remainder'}
+            'dispatcher.uc': 'inconclusive_template_remainder',
+            'source-dynamic.uc': 'inconclusive_dynamic_path',
+            'source-unsupported.uc': 'inconclusive_mapping', 'source-missing.uc': 'inconclusive_mapping'}
 PINS = {'dispatcher.uc': '4f9923cf569aeebb956343d208bcc38f40d8a26d2f46f12c5539a9582fa4f037',
-        'error500.ut': '6c7a519229524d7a34b18c5da97cb8b05f622ee0938fe1a4b2d2516a6adf1887'}
+        'modules/luci-base/ucode/template/error500.ut': '6c7a519229524d7a34b18c5da97cb8b05f622ee0938fe1a4b2d2516a6adf1887',
+        'modules/luci-base/ucode/template/error404.ut': '8fa2306435be3aca3ca59b09adaaa0190292c6cfe2fecda9df4eb3eeac5b8552'}
 
 
 def main():
@@ -38,8 +43,9 @@ def main():
         raise ValueError(f'Expected one physical extractor binary: {binaries}')
     out = Path(os.environ['ISSUE182_BRIDGE_OUT']).absolute()
     out.mkdir(parents=True, exist_ok=False)
-    assert {p.name for p in SOURCE.iterdir() if p.is_file()} == EXPECTED
-    inputs = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in SOURCE.iterdir() if p.is_file()}
+    assert not SOURCE.is_symlink() and not any(p.is_symlink() for p in SOURCE.rglob('*'))
+    assert {p.relative_to(SOURCE).as_posix() for p in SOURCE.rglob('*') if p.is_file()} == EXPECTED
+    inputs = {p.relative_to(SOURCE).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in SOURCE.rglob('*') if p.is_file()}
     assert all(inputs[name] == digest for name, digest in PINS.items()), inputs
     (out / 'pack-provenance.json').write_text(json.dumps({'producer_revision': revision, 'pack': str(pack), 'extractor': str(binaries[0]), 'extractor_sha256': hashlib.sha256(binaries[0].read_bytes()).hexdigest()}, indent=2) + '\n')
     (out / 'inputs.json').write_text(json.dumps(inputs, indent=2, sort_keys=True) + '\n')
@@ -96,9 +102,31 @@ def main():
     }, errors
     assert all(r[1] == f"Extraction failed in {SOURCE / 'malformed.ut'} with error {r[0]['label']}" for r in errors), errors
     statuses = query('statuses', QUERY / 'Statuses.ql')
-    expected_statuses = {((SOURCE / n).resolve().as_uri(), 3 if n == 'dispatcher.uc' else 1): v for n, v in STATUSES.items()}
-    expected_statuses[((SOURCE / 'positive.uc').resolve().as_uri(), 53)] = 'inconclusive_receiver'
-    assert len(statuses) == len(expected_statuses) and {(r[0]['url']['uri'], r[0]['url']['startColumn']): r[1] for r in statuses} == expected_statuses, statuses
+    expected_statuses = {((SOURCE / n).resolve().as_uri(), 44 if n == 'dispatcher.uc' else 1, 3 if n == 'dispatcher.uc' else 1): v for n, v in STATUSES.items()}
+    expected_statuses[((SOURCE / 'positive.uc').resolve().as_uri(), 1, 53)] = 'inconclusive_receiver'
+    expected_statuses[((SOURCE / 'dispatcher.uc').resolve().as_uri(), 27, 3)] = 'inconclusive_template_remainder'
+    assert len(statuses) == len(expected_statuses) and {(r[0]['url']['uri'], r[0]['url']['startLine'], r[0]['url']['startColumn']): r[1] for r in statuses} == expected_statuses, statuses
+    source_maps = query('source-mapping', QUERY / 'SourceMapping.ql')
+    def mapped_entity(e):
+        u = e['url']
+        return (u['uri'], e['label'], u['startLine'], u['startColumn'], u['endLine'], u['endColumn'])
+    dispatcher_uri = (SOURCE / 'dispatcher.uc').resolve().as_uri()
+    assert len(source_maps) == 2 and {(mapped_entity(r[0]), r[1], mapped_entity(r[2])) for r in source_maps} == {
+        ((dispatcher_uri, 'CallExpression', 27, 3, 27, 61), 'error404', ((SOURCE / 'modules/luci-base/ucode/template/error404.ut').resolve().as_uri(), 'Markup', 1, 1, 14, 24)),
+        ((dispatcher_uri, 'CallExpression', 44, 3, 52, 4), 'error500', ((SOURCE / 'modules/luci-base/ucode/template/error500.ut').resolve().as_uri(), 'Markup', 1, 1, 67, 7)),
+    }, source_maps
+    assert len({r[0]['id'] for r in source_maps}) == 2 and len({r[2]['id'] for r in source_maps}) == 2
+    projection = query('source-projection', QUERY / 'SourceProjection.ql')
+    expected_projection = {(n, 'modules/luci-base/ucode/template/' + n + '.ut') for n in ('error404', 'error500', 'missing')}
+    assert len(projection) == 3 and {tuple(r) for r in projection} == expected_projection, projection
+    projection_mutation = query('source-projection-mutation', QUERY / 'SourceProjectionMutation.ql')
+    forbidden = {(n, 'modules/luci-base/ucode/template/' + n + '.ut') for n in ('../decoy/error500', '/error500')}
+    assert len(projection_mutation) == 5 and {tuple(r) for r in projection_mutation} == expected_projection | forbidden, projection_mutation
+    source_controls = query('source-path-controls', QUERY / 'SourcePathControls.ql')
+    assert len(source_controls) == 2 and {(r[0], r[1]['url']['uri']) for r in source_controls} == {('error404', (SOURCE / 'modules/luci-base/ucode/template/error404.ut').resolve().as_uri()), ('error500', (SOURCE / 'modules/luci-base/ucode/template/error500.ut').resolve().as_uri())}, source_controls
+    source_mutation = query('source-path-mutation', QUERY / 'SourcePathMutation.ql')
+    assert len(source_mutation) == 3 and {(r[0], r[1]['url']['uri']) for r in source_mutation} == {('error404', (SOURCE / 'modules/luci-base/ucode/template/error404.ut').resolve().as_uri()), ('error500', (SOURCE / 'modules/luci-base/ucode/template/error500.ut').resolve().as_uri()), ('error500', (SOURCE / 'decoy/error500.ut').resolve().as_uri())}, source_mutation
+    assert {(r[0], r[1]['id']) for r in source_controls} < {(r[0], r[1]['id']) for r in source_mutation}
     decoys = query('decoy-inventory', QUERY / 'DecoyInventory.ql')
     assert len(decoys) == 2 and len({r[0]['id'] for r in decoys}) == 2
     assert {(r[0]['url']['uri'], r[0]['url']['startLine'], r[0]['url']['startColumn'], r[0]['url']['endLine'], r[0]['url']['endColumn']) for r in decoys} == {((SOURCE / 'positive.uc').resolve().as_uri(), 1, 1, 1, 50), ((SOURCE / 'positive.uc').resolve().as_uri(), 1, 53, 1, 94)}, decoys
@@ -118,7 +146,7 @@ def main():
         u = entity['url']
         return (u['uri'], entity['label'], u['startLine'], u['startColumn'], u['endLine'], u['endColumn'])
     def expected_entity(file, label, *span):
-        return ((SOURCE / file).resolve().as_uri(), label, *span)
+        return ((SOURCE / ('modules/luci-base/ucode/template/' + file if file == 'error500.ut' else file)).resolve().as_uri(), label, *span)
     full_expected = {
         (expected_entity('positive.uc', 'CallExpression', 1, 1, 1, 50), expected_entity('positive.uc', 'Pair', 1, 26, 1, 47), expected_entity('positive.uc', 'message', 1, 26, 1, 32), expected_entity('positive.uc', 'request_value', 1, 35, 1, 47), expected_entity('positive.ut', 'ExpressionTag', 1, 1, 1, 13), expected_entity('positive.ut', 'message', 1, 4, 1, 10)),
         (expected_entity('dispatcher.uc', 'CallExpression', 44, 3, 52, 4), expected_entity('dispatcher.uc', 'Pair', 45, 4, 45, 41), expected_entity('dispatcher.uc', 'title', 45, 4, 45, 8), expected_entity('dispatcher.uc', 'BinaryExpression', 45, 11, 45, 41), expected_entity('error500.ut', 'ExpressionTag', 58, 6, 58, 16), expected_entity('error500.ut', 'title', 58, 9, 58, 13)),
@@ -190,7 +218,7 @@ def main():
              expected_entity('positive.ut', 'message', 1, 4, 1, 10))
     assert {tuple(entity(e) for e in r) for r in mappings} == full_expected | {wrong}
     assert {tuple(e['id'] for e in r) for r in rows} <= {tuple(e['id'] for e in r) for r in mappings}
-    assert inputs == {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in SOURCE.iterdir() if p.is_file()}
+    assert inputs == {p.relative_to(SOURCE).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in SOURCE.rglob('*') if p.is_file()}
     print(f'Pilot checks passed; evidence: {out}')
 
 

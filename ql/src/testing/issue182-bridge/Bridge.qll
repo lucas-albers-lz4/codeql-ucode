@@ -22,19 +22,34 @@ private predicate selectedSpan(UCODE::CallExpression call) {
       file = "duplicate-key.uc" and end = 59 or file = "spread.uc" and end = 60 or
       file = "computed.uc" and end = 64 or file = "wrong-path.uc" and end = 51 or
       file = "include.uc" and end = 53 or file = "shadow.uc" and end = 52 or
-      file = "malformed.uc" and end = 55
+      file = "malformed.uc" and end = 55 or
+      file = "source-dynamic.uc" and end = 40 or
+      file = "source-unsupported.uc" and end = 49 or
+      file = "source-missing.uc" and end = 45
     )
   )
   or
   call.getLocation().getFile().getRelativePath() = "dispatcher.uc" and
-  call.getLocation().getStartLine() = 44 and call.getLocation().getStartColumn() = 3 and
-  call.getLocation().getEndLine() = 52 and call.getLocation().getEndColumn() = 4
+  (call.getLocation().getStartLine() = 44 and call.getLocation().getStartColumn() = 3 and
+  call.getLocation().getEndLine() = 52 and call.getLocation().getEndColumn() = 4 or
+  call.getLocation().getStartLine() = 27 and call.getLocation().getStartColumn() = 3 and
+  call.getLocation().getEndLine() = 27 and call.getLocation().getEndColumn() = 61)
+}
+
+bindingset[logical]
+predicate sourcePath(string logical, string template) {
+  logical.regexpMatch("[A-Za-z0-9_-]+") and
+  template = "modules/luci-base/ucode/template/" + logical + ".ut"
 }
 
 private predicate fixtureMapping(UCODE::CallExpression call, string logical, string template) {
   selectedCallShape(call) and selectedSpan(call) and (
-  call.getLocation().getFile().getRelativePath() = "dispatcher.uc" and
-  call.getLocation().getStartLine() = 44 and logical = "error500" and template = "error500.ut"
+  (call.getLocation().getFile().getRelativePath() = "dispatcher.uc" and
+   call.getLocation().getStartLine() = [27, 44] or
+   call.getLocation().getFile().getRelativePath() = ["source-dynamic.uc", "source-unsupported.uc", "source-missing.uc"]) and
+  logical = call.getArguments().getChild(0).(UCODE::String).getChild(0).(UCODE::StringFragment).getValue() and
+  not exists(call.getArguments().getChild(0).(UCODE::String).getChild(1)) and
+  sourcePath(logical, template)
   or
   call.getLocation().getFile().getRelativePath() = "positive.uc" and
   call.getLocation().getStartLine() = 1 and logical = "view" and template = "positive.ut"
@@ -96,10 +111,10 @@ predicate candidate(UCODE::CallExpression call) {
   selectedSpan(call) and (
   call.getLocation().getFile().getRelativePath() = ["positive.uc", "near-miss.uc", "dynamic.uc",
     "unknown-receiver.uc", "scope-variable.uc", "duplicate-key.uc", "spread.uc", "computed.uc", "wrong-path.uc",
-    "include.uc", "shadow.uc", "malformed.uc"] and call.getLocation().getStartLine() = 1
+    "include.uc", "shadow.uc", "malformed.uc", "source-dynamic.uc", "source-unsupported.uc", "source-missing.uc"] and call.getLocation().getStartLine() = 1
   or
   call.getLocation().getFile().getRelativePath() = "dispatcher.uc" and
-    call.getLocation().getStartLine() = 44
+    call.getLocation().getStartLine() = [27, 44]
   )
   or
   call.getLocation().getFile().getRelativePath() = "positive.uc" and
@@ -108,7 +123,11 @@ predicate candidate(UCODE::CallExpression call) {
   )
 }
 
-private predicate trusted(UCODE::CallExpression call) { fixtureMapping(call, _, _) }
+private predicate trusted(UCODE::CallExpression call) {
+  fixtureMapping(call, _, _) or
+  selectedSpan(call) and selectedCallShape(call) and
+  call.getLocation().getFile().getRelativePath() = ["dispatcher.uc", "source-dynamic.uc", "source-unsupported.uc", "source-missing.uc"]
+}
 private string pathValue(UCODE::CallExpression call) {
   exists(UCODE::String path |
     path = call.getArguments().getChild(0) and
@@ -170,4 +189,12 @@ string candidateStatus(UCODE::CallExpression call) {
       root = mappedRoot(call) and not dirty(call, root) and not hasUnsupportedRegion(root)) and
       not exists(UCODE::Pair pair, UcodeMarkup::ExpressionTag tag, UcodeMarkup::Identifier read | fixtureBridge(call, pair, tag, read, true, true)) and result = "explicit_scope_name_absent_inherited_unknown"
   )
+}
+
+/** Mapped real source root; this is conditional on the selected receiver and install layout. */
+predicate sourceMapping(UCODE::CallExpression call, string logical, UcodeMarkup::Markup root) {
+  call.getLocation().getFile().getRelativePath() = "dispatcher.uc" and
+  fixtureMapping(call, logical, root.getLocation().getFile().getRelativePath()) and
+  not exists(UcodeMarkup::Markup other | other != root and
+    other.getLocation().getFile().getRelativePath() = root.getLocation().getFile().getRelativePath())
 }
