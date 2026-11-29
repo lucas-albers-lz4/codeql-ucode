@@ -1,0 +1,76 @@
+name: Issue 182 markup bridge pilot
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/issue182-bridge.yml'
+      - 'Cargo.lock'
+      - 'Cargo.toml'
+      - 'codeql-extractor.yml'
+      - 'extractor/**'
+      - 'patches/**'
+      - 'ql/lib/**'
+      - 'ql/src/qlpack.yml'
+      - '.codeqlmanifest.json'
+      - 'ql/src/diagnostics/**'
+      - 'ql/src/testing/issue182-bridge/**'
+      - 'tests/data/issue182-bridge/**'
+      - 'scripts/clone-grammar.sh'
+      - 'scripts/create-extractor-pack.sh'
+      - 'scripts/issue182-bridge-pilot.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: issue182-bridge-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  markup-bridge-pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install pinned CodeQL CLI 2.27.4
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/codeql-cli"
+          gh release download v2.27.4 \
+            --repo github/codeql-cli-binaries \
+            --pattern 'codeql-linux64.zip' \
+            --dir "$RUNNER_TEMP"
+          unzip -q "$RUNNER_TEMP/codeql-linux64.zip" -d "$RUNNER_TEMP/codeql-cli"
+          cli_binary="$RUNNER_TEMP/codeql-cli/codeql/codeql"
+          test -f "$cli_binary" && test -x "$cli_binary" && test ! -L "$cli_binary"
+          "$cli_binary" version --format=json
+          echo "$RUNNER_TEMP/codeql-cli/codeql" >> "$GITHUB_PATH"
+      - name: Clone the pinned grammar
+        run: bash scripts/clone-grammar.sh
+      - name: Build the extractor pack from this revision
+        run: bash scripts/create-extractor-pack.sh
+      - name: Resolve QL pack dependencies
+        run: |
+          codeql pack install ql/lib
+          codeql pack install ql/src
+      - name: Run markup bridge controls on a fresh database
+        env:
+          CODEQL: ${{ runner.temp }}/codeql-cli/codeql/codeql
+          UCODE_EXTRACTOR_PACK: ${{ github.workspace }}/extractor-pack
+          UCODE_EXTRACTOR_PACK_SOURCE_REVISION: ${{ github.sha }}
+          ISSUE182_BRIDGE_OUT: ${{ runner.temp }}/issue182-bridge-${{ github.run_id }}-${{ github.run_attempt }}
+        run: python3 scripts/issue182-bridge-pilot.py
+      - name: Retain pilot receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: issue182-bridge-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/issue182-bridge-${{ github.run_id }}-${{ github.run_attempt }}/*.json
+            ${{ runner.temp }}/issue182-bridge-${{ github.run_id }}-${{ github.run_attempt }}/*.stdout
+            ${{ runner.temp }}/issue182-bridge-${{ github.run_id }}-${{ github.run_attempt }}/*.stderr
+            ${{ runner.temp }}/issue182-bridge-${{ github.run_id }}-${{ github.run_attempt }}/*.bqrs
+          if-no-files-found: warn
