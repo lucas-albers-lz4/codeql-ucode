@@ -4,8 +4,9 @@ This pilot associates a literal scope-object pair at a selected render-shaped
 call with a direct identifier substitution in a selected template. It uses
 fixture-specific assumed call identities. For two real calls, a restricted
 single-segment literal is mapped to a source-tree template path by appending
-`.ut` under the pinned LuCI template directory; other fixtures retain explicit
-mappings in `Bridge.qll`. A matching name or call spelling alone does not
+`.ut` under the pinned LuCI template directory; synthetic controls also use
+source-path projection, while other fixtures retain explicit mappings in
+`Bridge.qll`. A matching name or call spelling alone does not
 establish LuCI runtime identity or an installed template path. The relation is
 not a data-flow edge and no production query imports it. It does not establish
 execution, taint, HTML context, sanitization, exploitability, or completeness.
@@ -50,7 +51,7 @@ prefix, so the candidate also reports `inconclusive_template_remainder`.
 The standalone runner uses a fresh database and asserts exact fixture inventory,
 source hashes, routing, extraction results, diagnostic locations, selected
 source and template entity spans and parent identities, all candidate statuses,
-and two failure mutations. Controls cover literal mismatch, dynamic path,
+and four failure mutations. Controls cover literal mismatch, dynamic path,
 untrusted receiver, duplicate, computed and spread keys, scope variable,
 preceding include and declaration, malformed markup, different scope name,
 and a same-line call decoy with the same receiver, path and key. Source-path controls include a same-basename file outside the source root, missing and unsupported literals, and a dynamic path. A root-guard mutation admits the same-basename decoy; a separate lexical-guard mutation admits forbidden names even without a matching file. Removing name equality admits the
@@ -73,8 +74,8 @@ The runner retains commands, output, input hashes, routing and query results.
 CodeQL library resolution is checked before extraction. It deliberately fails
 under optimized Python because its evidence checks use assertions. On local
 macOS, a pack built from producer revision `104a398` was reused after an empty
-extractor and pack-script diff to base `de8df30`; it was not rebuilt at this
-head. Its extractor binary SHA-256 was
+extractor and pack-script diff to base `0984570`; it was not rebuilt at this
+head. Earlier evidence used base `de8df30`. Its extractor binary SHA-256 was
 `ba8101bf4d851ce8c81915ca4c1f1e6382cb7f6cb12d77aa388f9148fdc03e18`.
 The dedicated Linux workflow rebuilds the pack at its checked-out revision.
 Further rules, includes, expression semantics, scope propagation, and the
