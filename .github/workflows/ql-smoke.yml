@@ -2,6 +2,12 @@ name: QL smoke
 
 on:
   workflow_dispatch:
+    inputs:
+      cancel_mode:
+        description: 'Use hold then supersede for cancellation; use needs for failure/skip controls.'
+        type: choice
+        options: [hold, supersede, needs]
+        required: true
 
 permissions:
   contents: read
@@ -9,9 +15,20 @@ permissions:
 jobs:
   pilot-uci:
     if: github.event_name == 'workflow_dispatch'
+    concurrency:
+      group: pr192-cancel-control-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     steps:
-      - name: Succeed without running CodeQL
+      - name: Hold until a same-group dispatch supersedes this job
+        if: inputs.cancel_mode == 'hold'
+        run: sleep 600
+      - name: Complete the superseding dispatch
+        if: inputs.cancel_mode == 'supersede'
+        run: echo 'pilot-uci superseding dispatch completed'
+      - name: Succeed without running CodeQL for needs control
+        if: inputs.cancel_mode == 'needs'
         run: echo 'pilot-uci control succeeded'
 
   pilot-other:
@@ -29,14 +46,14 @@ jobs:
         run: echo 'pilot-snapshots control succeeded'
 
   fail-control:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.cancel_mode == 'needs'
     runs-on: ubuntu-latest
     steps:
       - name: Produce one deliberate failed dependency
         run: exit 23
 
   skipped-control:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.cancel_mode == 'needs'
     needs: [fail-control]
     runs-on: ubuntu-latest
     steps:
@@ -58,7 +75,7 @@ jobs:
 
   pilot-aggregate-failure-control:
     name: QL smoke pilot failure control
-    if: always() && (github.event_name == 'workflow_dispatch')
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.cancel_mode == 'needs'
     needs: [pilot-uci, fail-control, pilot-snapshots]
     runs-on: ubuntu-latest
     steps:
@@ -72,7 +89,7 @@ jobs:
 
   pilot-aggregate-skip-control:
     name: QL smoke pilot skip control
-    if: always() && (github.event_name == 'workflow_dispatch')
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.cancel_mode == 'needs'
     needs: [pilot-uci, pilot-other, skipped-control]
     runs-on: ubuntu-latest
     steps:
