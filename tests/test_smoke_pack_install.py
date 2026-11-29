@@ -364,6 +364,39 @@ exit 29
                 self.assertEqual(len(self.lines("installs")), count)
                 self.assertEqual(self.lines("smokes"), [])
 
+    def test_nested_m3_extractor_build_reports_success_and_failure(self):
+        real_m3 = (REPO / "scripts/m3-smoke.sh").read_text()
+        continuation = 'source "$ROOT/scripts/ql-smoke-pack-install.sh"\n'
+        self.assertEqual(real_m3.count(continuation), 1)
+        # Keep the real M3 build gate and timing wrapper; stop after it so this
+        # focused test does not run extraction or queries.
+        fixture_m3 = real_m3.split(continuation, 1)[0] + "exit 0\n"
+        (self.root / "scripts/m3-smoke.sh").write_text(fixture_m3)
+        builder = self.root / "scripts/create-extractor-pack.sh"
+        builder.write_text('''#!/usr/bin/env bash
+set -euo pipefail
+printf 'create-extractor-pack.sh\\n' >> "$BUILD_LOG"
+if [[ "${FAIL_BUILD:-}" ]]; then exit 31; fi
+mkdir -p extractor-pack/tools/linux64
+touch extractor-pack/tools/linux64/extractor
+chmod +x extractor-pack/tools/linux64/extractor
+''')
+        self.env["BUILD_LOG"] = str(self.root / "builds")
+        (self.root / "extractor-pack/tools/linux64/extractor").unlink()
+
+        passed = self.run_script("m3-smoke.sh")
+        self.assertEqual(passed.returncode, 0, passed.stderr)
+        self.timing_line(passed, "m3_extractor_pack_build", "PASS", 0)
+        self.assertLess(passed.stdout.index("TIMING START name=m3_extractor_pack_build"),
+                        passed.stdout.index("TIMING END name=m3_extractor_pack_build"))
+        self.assertEqual(self.lines("builds"), ["create-extractor-pack.sh"])
+
+        (self.root / "extractor-pack/tools/linux64/extractor").unlink()
+        failed = self.run_script("m3-smoke.sh", FAIL_BUILD="1")
+        self.assertEqual(failed.returncode, 31, failed.stderr)
+        self.timing_line(failed, "m3_extractor_pack_build", "FAIL", 31)
+        self.assertEqual(self.lines("builds"), ["create-extractor-pack.sh"] * 2)
+
     def test_standalone_and_nested_standalone_install(self):
         for script, pairs in (("m3-smoke.sh", 1), ("m4-smoke.sh", 1),
                               ("m4-block-device-smoke.sh", 2)):
