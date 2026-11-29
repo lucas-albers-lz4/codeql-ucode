@@ -117,6 +117,7 @@ if os.environ.get("FAIL_UCI_COMMIT"):
             extractor = self.root / "extractor-pack" / "tools" / platform / "extractor"
             extractor.parent.mkdir(parents=True)
             extractor.touch(mode=0o755)
+        (scripts / "m4-analysis-kind-inventory-smoke.sh").write_text(child)
         (scripts / "m4-z-after-smoke.sh").write_text(child)
         (scripts / "m4-request-args-scope-smoke.sh").write_text(child)
         (scripts / "m3-smoke.sh").write_text(child)
@@ -186,12 +187,12 @@ printf '%s\\n' "$3" >> "$INSTALL_LOG"
                          [str(self.root / "ql/lib"), str(self.root / "ql/src")])
         self.assertEqual(self.lines("smokes"), ["m3-smoke.sh", "markup-ast-smoke.py",
                          "markup-cfg-smoke.py", "markup-creation-smoke.py", "markup-association-smoke.py", "m4-smoke.sh",
-                         "m4-block-device-smoke.sh", "m3-smoke.sh",
+                         "m4-analysis-kind-inventory-smoke.sh", "m4-block-device-smoke.sh", "m3-smoke.sh",
                          "issue155-mkdir-ci.py", "issue155-namespace-ci.py", "issue155-open-read-ci.py", "issue155-open-wx-ci.py", "issue155-rename-ci.py", "m4-request-args-scope-smoke.sh", "issue155-stat-ci.py", "issue53-uci-commit-ci.py", "uci-helper-observation-smoke.py", "m4-z-after-smoke.sh"])
         for phase in ("codeql_cli_check", "smoke_pack_install", "m3_smoke",
                       "markup_ast_smoke", "markup_cfg_smoke", "markup_creation_smoke",
                       "markup_association_smoke", "m4-smoke.sh",
-                      "m4-block-device-smoke.sh", "m4-request-args-scope-smoke.sh"):
+                      "m4-analysis-kind-inventory-smoke.sh", "m4-block-device-smoke.sh", "m4-request-args-scope-smoke.sh"):
             with self.subTest(phase=phase):
                 self.assertIn(f"TIMING START name={phase}", result.stdout)
                 self.timing_line(result, phase, "PASS", 0)
@@ -200,6 +201,7 @@ printf '%s\\n' "$3" >> "$INSTALL_LOG"
         for child, status, trace in (
             ("m3-smoke.sh", 37, ["m3-smoke.sh"]),
             ("m4-smoke.sh", 41, ["m3-smoke.sh", "markup-ast-smoke.py", "markup-cfg-smoke.py", "markup-creation-smoke.py", "markup-association-smoke.py", "m4-smoke.sh"]),
+            ("m4-analysis-kind-inventory-smoke.sh", 42, ["m3-smoke.sh", "markup-ast-smoke.py", "markup-cfg-smoke.py", "markup-creation-smoke.py", "markup-association-smoke.py", "m4-smoke.sh", "m4-analysis-kind-inventory-smoke.sh"]),
         ):
             with self.subTest(child=child):
                 for log in ("installs", "smokes"):
@@ -271,7 +273,7 @@ exit 29
         self.assertEqual(result.returncode, 48, result.stderr)
         self.assertEqual(self.lines("smokes"), ["m3-smoke.sh", "markup-ast-smoke.py",
                          "markup-cfg-smoke.py", "markup-creation-smoke.py", "markup-association-smoke.py", "m4-smoke.sh",
-                         "m4-block-device-smoke.sh", "m3-smoke.sh",
+                         "m4-analysis-kind-inventory-smoke.sh", "m4-block-device-smoke.sh", "m3-smoke.sh",
                          "issue155-mkdir-ci.py", "issue155-namespace-ci.py", "issue155-open-read-ci.py", "issue155-open-wx-ci.py", "issue155-rename-ci.py", "m4-request-args-scope-smoke.sh"])
 
     def test_open_read_model_failure_stops_later_smokes(self):
@@ -279,7 +281,7 @@ exit 29
         self.assertEqual(result.returncode, 55, result.stderr)
         self.assertEqual(self.lines("smokes"), ["m3-smoke.sh", "markup-ast-smoke.py",
             "markup-cfg-smoke.py", "markup-creation-smoke.py", "markup-association-smoke.py", "m4-smoke.sh",
-            "m4-block-device-smoke.sh", "m3-smoke.sh", "issue155-mkdir-ci.py",
+            "m4-analysis-kind-inventory-smoke.sh", "m4-block-device-smoke.sh", "m3-smoke.sh", "issue155-mkdir-ci.py",
             "issue155-namespace-ci.py", "issue155-open-read-ci.py"])
 
     def test_open_wx_model_failure_stops_later_smokes(self):
@@ -287,35 +289,35 @@ exit 29
         self.assertEqual(result.returncode, 51, result.stderr)
         self.assertEqual(self.lines("smokes"), ["m3-smoke.sh", "markup-ast-smoke.py",
                          "markup-cfg-smoke.py", "markup-creation-smoke.py", "markup-association-smoke.py", "m4-smoke.sh",
-                         "m4-block-device-smoke.sh", "m3-smoke.sh", "issue155-mkdir-ci.py", "issue155-namespace-ci.py", "issue155-open-read-ci.py", "issue155-open-wx-ci.py"])
+                         "m4-analysis-kind-inventory-smoke.sh", "m4-block-device-smoke.sh", "m3-smoke.sh", "issue155-mkdir-ci.py", "issue155-namespace-ci.py", "issue155-open-read-ci.py", "issue155-open-wx-ci.py"])
 
     def test_rename_model_failure_stops_later_smokes(self):
         result = self.run_script("ci-ql-smoke.sh", FAIL_RENAME="1")
         self.assertEqual(result.returncode, 50, result.stderr)
         self.assertEqual(self.lines("smokes"), ["m3-smoke.sh", "markup-ast-smoke.py",
                          "markup-cfg-smoke.py", "markup-creation-smoke.py", "markup-association-smoke.py", "m4-smoke.sh",
-                         "m4-block-device-smoke.sh", "m3-smoke.sh", "issue155-mkdir-ci.py", "issue155-namespace-ci.py", "issue155-open-read-ci.py", "issue155-open-wx-ci.py", "issue155-rename-ci.py"])
+                         "m4-analysis-kind-inventory-smoke.sh", "m4-block-device-smoke.sh", "m3-smoke.sh", "issue155-mkdir-ci.py", "issue155-namespace-ci.py", "issue155-open-read-ci.py", "issue155-open-wx-ci.py", "issue155-rename-ci.py"])
 
     def test_mkdir_model_failure_stops_later_smokes(self):
         result = self.run_script("ci-ql-smoke.sh", FAIL_MKDIR="1")
         self.assertEqual(result.returncode, 53, result.stderr)
         self.assertEqual(self.lines("smokes"), ["m3-smoke.sh", "markup-ast-smoke.py",
             "markup-cfg-smoke.py", "markup-creation-smoke.py", "markup-association-smoke.py", "m4-smoke.sh",
-            "m4-block-device-smoke.sh", "m3-smoke.sh", "issue155-mkdir-ci.py"])
+            "m4-analysis-kind-inventory-smoke.sh", "m4-block-device-smoke.sh", "m3-smoke.sh", "issue155-mkdir-ci.py"])
 
     def test_namespace_stat_failure_stops_later_smokes(self):
         result = self.run_script("ci-ql-smoke.sh", FAIL_NAMESPACE_STAT="1")
         self.assertEqual(result.returncode, 52, result.stderr)
         self.assertEqual(self.lines("smokes"), ["m3-smoke.sh", "markup-ast-smoke.py",
             "markup-cfg-smoke.py", "markup-creation-smoke.py", "markup-association-smoke.py", "m4-smoke.sh",
-            "m4-block-device-smoke.sh", "m3-smoke.sh", "issue155-mkdir-ci.py", "issue155-namespace-ci.py"])
+            "m4-analysis-kind-inventory-smoke.sh", "m4-block-device-smoke.sh", "m3-smoke.sh", "issue155-mkdir-ci.py", "issue155-namespace-ci.py"])
 
     def test_stat_model_failure_stops_later_smokes(self):
         result = self.run_script("ci-ql-smoke.sh", FAIL_STAT="1")
         self.assertEqual(result.returncode, 49, result.stderr)
         self.assertEqual(self.lines("smokes"), ["m3-smoke.sh", "markup-ast-smoke.py",
                          "markup-cfg-smoke.py", "markup-creation-smoke.py", "markup-association-smoke.py", "m4-smoke.sh",
-                         "m4-block-device-smoke.sh", "m3-smoke.sh",
+                         "m4-analysis-kind-inventory-smoke.sh", "m4-block-device-smoke.sh", "m3-smoke.sh",
                          "issue155-mkdir-ci.py", "issue155-namespace-ci.py", "issue155-open-read-ci.py", "issue155-open-wx-ci.py", "issue155-rename-ci.py", "m4-request-args-scope-smoke.sh", "issue155-stat-ci.py"])
 
     def test_uci_commit_failure_stops_later_smokes(self):
@@ -323,7 +325,7 @@ exit 29
         self.assertEqual(result.returncode, 54, result.stderr)
         self.assertEqual(self.lines("smokes"), ["m3-smoke.sh", "markup-ast-smoke.py",
                          "markup-cfg-smoke.py", "markup-creation-smoke.py", "markup-association-smoke.py", "m4-smoke.sh",
-                         "m4-block-device-smoke.sh", "m3-smoke.sh", "issue155-mkdir-ci.py",
+                         "m4-analysis-kind-inventory-smoke.sh", "m4-block-device-smoke.sh", "m3-smoke.sh", "issue155-mkdir-ci.py",
                          "issue155-namespace-ci.py", "issue155-open-read-ci.py", "issue155-open-wx-ci.py", "issue155-rename-ci.py",
                          "m4-request-args-scope-smoke.sh", "issue155-stat-ci.py", "issue53-uci-commit-ci.py"])
 
@@ -332,7 +334,7 @@ exit 29
         self.assertEqual(result.returncode, 47, result.stderr)
         self.assertEqual(self.lines("smokes"), ["m3-smoke.sh", "markup-ast-smoke.py",
                          "markup-cfg-smoke.py", "markup-creation-smoke.py", "markup-association-smoke.py", "m4-smoke.sh",
-                         "m4-block-device-smoke.sh", "m3-smoke.sh",
+                         "m4-analysis-kind-inventory-smoke.sh", "m4-block-device-smoke.sh", "m3-smoke.sh",
                          "issue155-mkdir-ci.py", "issue155-namespace-ci.py", "issue155-open-read-ci.py", "issue155-open-wx-ci.py", "issue155-rename-ci.py", "m4-request-args-scope-smoke.sh", "issue155-stat-ci.py", "issue53-uci-commit-ci.py", "uci-helper-observation-smoke.py"])
 
     def test_markup_failure_stops_before_m4(self):
