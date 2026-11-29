@@ -18,23 +18,26 @@ version `20261122.9.1` (release `ubuntu26/20261122.9`). For a pull-request run,
 the workflow event head and the commit checked out by Actions are different:
 the first run's event head is the PR commit, while Actions checked out the PR
 merge commit. The second run checked out the main-branch merge commit created
-when #185 merged. These distinct commits have the same tree. The runs are two
-observations on hosted runners, not
-repeated trials on a controlled machine.
+when #185 merged. These distinct commits have the same tree. The first worker
+reported Azure `centralus`; the second reported AWS `us-east-1`. These are two
+observations on hosted runners in different clouds and regions, not repeated
+trials on a controlled machine.
 
 | Run | Event | Event head | Checked-out commit (tree) | Aggregate smoke step | Slowest smokes |
 | --- | --- | --- | --- | ---: | --- |
 | [46208968554](https://github.com/lucas-albers-lz4/codeql-ucode/actions/runs/46208968554) | Pull request #185 | `b46fea2328b40bb5a1edc57593ad850f931fc0b7` | `a44ed7041971b51ae927ced03eba19091ffa73b9` (`c27050e9fe4f56e863d12b9a7c772155f53a0d2e`) | 7,083 s (1:58:03) | UCI commit 1,991 s; setlocaltime 557 s; backend declarations 511 s |
 | [46218958677](https://github.com/lucas-albers-lz4/codeql-ucode/actions/runs/46218958677) | Push to main | `10a6f7cf367f5207d683740e76fc7f7c15e5f214` | `10a6f7cf367f5207d683740e76fc7f7c15e5f214` (`c27050e9fe4f56e863d12b9a7c772155f53a0d2e`) | 5,351 s (1:29:11) | UCI commit 1,512 s; setlocaltime 529 s; backend declarations 385 s |
 
-Each run passed all 69 instrumented smoke intervals. The UCI commit smoke was
+Each run passed 69 timing records: 67 smoke wrappers and two setup phases
+(CodeQL CLI check and shared pack installation). The nested extractor-pack
+build inside M3 was not separately timed in these runs; PR #185's M3 wrapper
+includes it only when the pack is absent. The UCI commit smoke was
 the largest in both. Its 479-second difference and the 1,732-second aggregate
 difference show material run-to-run variance; they do not demonstrate a code
-speedup because the source trees are the same. The hosted image release is
-recorded, but the workflow does not pin or report the underlying host's
-contention or allocation. Setup before the aggregate step also varied (427 s
-versus 267 s), including snapshot checking, toolchain setup, grammar clone and
-CLI installation.
+speedup because the source trees are the same. The workflow does not pin or
+report the underlying host's contention or allocation. Setup before the
+aggregate step also varied (427 s versus 267 s), including snapshot checking,
+toolchain setup, grammar clone and CLI installation.
 
 ## UCI command breakdown
 
@@ -68,6 +71,26 @@ decode and other smoke work contributes to the 1,997-second smoke total. This
 is one instrumented hosted sample, not an optimization comparison.
 
 ## Candidate assessment
+
+- **Parameter-node / parameter-position extraction reuse: no change.** The
+  wrapper times were 55/37 seconds in run 46208968554 and 39/28 seconds in run
+  46218958677. Each hosted log shows one extractor-pack build inside M3 before
+  these smokes; both parameter smokes use that already-built executable pack.
+  There is no duplicate pack build between them, so these timings support no
+  build-reuse saving claim. The scripts use the same fixture inventory and
+  include options, but their wrapper totals do not isolate extraction cost.
+  Any potential extraction reuse is unmeasured and would need route,
+  diagnostics and full-output equivalence checks. Keep both smoke invocations.
+- **Backend declarations / setlocaltime extraction reuse: no change.** Both
+  use the same luci fixture bytes, but the backend smoke selects it with a glob
+  include and setlocaltime uses a literal include. Their temporary roots differ
+  and they exercise substantially different controls and independent output
+  oracles. Matching fixture bytes alone does not establish equivalent routing,
+  diagnostics or complete outputs. There is no evidence that sharing their
+  extraction would preserve either contract, so retain both. A low-cost future
+  measurement can separately time each nested extractor-pack build and the
+  extraction stages before considering any reuse; no security claim follows
+  from these timing observations.
 
 - **Parallel execution: no-go on the current evidence.** The aggregate runner
   shares mutable CodeQL databases, caches and receipt-writing state across

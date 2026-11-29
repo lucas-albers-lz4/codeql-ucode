@@ -85,6 +85,10 @@ fi'''
                         '  echo "bash scripts/create-extractor-pack.sh"\n  exit 1')))
         self.assertTrue(linux_only_hard_failure(mutant.replace('  exit 1',
                         '  bash scripts/create-extractor-pack.sh\n  exit 1')))
+        helper_then_failure = mutant.replace(
+            '  echo "missing" >&2\n  exit 1',
+            '  build_extractor_pack\n  exit 1')
+        self.assertTrue(linux_only_hard_failure(helper_then_failure))
         self.assertTrue(linux_only_hard_failure(
             '[[ -x "$PACK/tools/linux64/extractor" && -x "$PACK/tools/osx64/extractor" ]] || exit 1'))
         self.assertTrue(linux_only_hard_failure(mutant + '\nbash scripts/create-extractor-pack.sh'))

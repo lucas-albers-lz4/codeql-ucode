@@ -11,9 +11,33 @@ PACK="$ROOT/extractor-pack"
 DB="$ROOT/.codeql-database/m3-luci"
 QLPATH="$PACK:$ROOT/ql/lib:$ROOT/ql/src"
 
-if [[ ! -x "$PACK/tools/linux64/extractor" ]]; then
+build_extractor_pack() {
+	local name=m3_extractor_pack_build
+	local started="$SECONDS"
+	local status
+	if ! printf 'TIMING START name=%s\n' "$name"; then
+		printf 'failed to report timing start for %s\n' "$name" >&2 || true
+		return 1
+	fi
+	if bash scripts/create-extractor-pack.sh; then
+		status=0
+	else
+		status=$?
+	fi
+	local elapsed=$((SECONDS - started))
+	if (( status == 0 )); then
+		printf 'TIMING END name=%s outcome=PASS elapsed_seconds=%s exit_code=0\n' "$name" "$elapsed" || return $?
+	else
+		printf 'TIMING END name=%s outcome=FAIL elapsed_seconds=%s exit_code=%s\n' "$name" "$elapsed" "$status" || true
+		return "$status"
+	fi
+}
+
+source "$ROOT/scripts/smoke-extractor-platform.sh"
+platform="$(smoke_extractor_platform "$OSTYPE")"
+if [[ ! -x "$PACK/tools/$platform/extractor" ]]; then
 	echo "== create-extractor-pack =="
-	bash scripts/create-extractor-pack.sh
+	build_extractor_pack
 fi
 
 source "$ROOT/scripts/ql-smoke-pack-install.sh"
