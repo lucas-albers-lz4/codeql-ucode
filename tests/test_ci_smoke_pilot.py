@@ -92,8 +92,8 @@ class PilotTests(unittest.TestCase):
                 'scripts/markup-association-smoke.py', 'scripts/m4-smoke.sh']
         real += [str(p.relative_to(ROOT)) for p in (ROOT / 'scripts').glob('m4-*-smoke.sh')]
         self.assertCountEqual(self.inventory, real)
-        self.assertEqual(len(self.inventory), 68)
-        self.assertEqual(len(set(self.inventory)), 68)
+        self.assertEqual(len(self.inventory), 69)
+        self.assertEqual(len(set(self.inventory)), 69)
         result = self.run_shard('uci')
         self.assertEqual(result.returncode, 0, result.stderr)
         uci = self.log.read_text().splitlines()

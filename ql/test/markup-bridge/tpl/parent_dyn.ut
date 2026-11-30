@@ -1,0 +1,2 @@
+{% let p = "child_dyn.ut"; %}
+{% include(p, { hostname: hostname }) %}
