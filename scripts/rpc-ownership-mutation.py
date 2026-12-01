@@ -11,8 +11,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 MODELS = ROOT / "ql/lib/codeql/ucode/m3/Models.qll"
-ORIGINAL = "exists(UCODE::FunctionExpression fn | fn = rpcCallFn(_) and a.getParent*() = fn and b.getParent*() = fn)"
-MUTANT = "exists(UCODE::FunctionExpression fa, UCODE::FunctionExpression fb | fa = rpcCallFn(_) and fb = rpcCallFn(_) and a.getParent*() = fa and b.getParent*() = fb)"
+ORIGINAL = "exists(RpcCallFunction fn | fn = rpcCallFn(_) and a.getParent*() = fn and b.getParent*() = fn)"
+MUTANT = "exists(RpcCallFunction fa, RpcCallFunction fb | fa = rpcCallFn(_) and fb = rpcCallFn(_) and a.getParent*() = fa and b.getParent*() = fb)"
 
 
 def require(condition: bool, message: str) -> None:
