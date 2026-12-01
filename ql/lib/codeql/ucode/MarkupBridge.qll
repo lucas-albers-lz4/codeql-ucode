@@ -233,19 +233,32 @@ predicate renderCall(UCODE::CallExpression call, TemplateLoadCall load, UCODE::O
 }
 
 /**
- * The path argument to resolve for an admitted render call. Same-file shape: the
- * load's own path argument. R2 shape A: the entry call's path actual. R2 shape B:
- * the entry path actual traced through the enumerated chain (the load's raw path
- * argument is `render_ucode`'s `path` formal, which is dynamic on its own).
+ * The path argument AND scope object for an admitted render call, correlated per
+ * entry so a template root is never paired with a scope from a DIFFERENT entry.
+ * Same-file shape: the load's own path argument + the call's scope object. R2
+ * shape A: the entry call's path actual + scope actual (one entry). R2 shape B:
+ * the wrapper bound to a SINGLE `runtime.render` entry — path and scope come from
+ * the SAME `dispatchActuals` tuple (call-site-insensitive across entries, but
+ * never cross-producting one entry's path with another entry's scope; D4: no
+ * guessed associations). The load's raw path argument is `render_ucode`'s `path`
+ * formal, dynamic on its own; the entry path actual is what resolves (R1).
  */
-private predicate renderPathSource(
-  UCODE::CallExpression call, TemplateLoadCall load, UCODE::AstNode pathArg
+private predicate renderPathScope(
+  UCODE::CallExpression call, TemplateLoadCall load, UCODE::AstNode pathArg, UCODE::Object scope
 ) {
-  renderCallSameFile(call, load, _) and pathArg = load.getPathArgument()
+  renderCallSameFile(call, load, scope) and pathArg = load.getPathArgument()
   or
-  runtimeRenderEntry(call, pathArg, _)
+  exists(UCODE::AstNode scopeActual |
+    runtimeRenderEntry(call, pathArg, scopeActual) and
+    load = renderUcodeLoad() and
+    scope = scopeObject(scopeActual)
+  )
   or
-  wrapperCall(call, load) and dispatchActuals(pathArg, _)
+  exists(UCODE::AstNode scopeActual |
+    wrapperCall(call, load) and
+    dispatchActuals(pathArg, scopeActual) and
+    scope = scopeObject(scopeActual)
+  )
 }
 
 /**
@@ -319,8 +332,7 @@ predicate renderScopeName(
   UCODE::CallExpression call, UcodeMarkup::Markup root, string name, UCODE::AstNode value
 ) {
   exists(TemplateLoadCall load, UCODE::Object scope, UCODE::Pair p, UCODE::AstNode pathArg |
-    renderCall(call, load, scope) and
-    renderPathSource(call, load, pathArg) and
+    renderPathScope(call, load, pathArg, scope) and
     resolvedTemplateRoot(pathArg, root) and
     p = scope.getChild(_) and
     name = propertyName(p.getKey()) and
