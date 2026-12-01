@@ -102,6 +102,20 @@ private string pathLiteral(UCODE::AstNode n) {
  * The markup template root resolved from a `.uc` render path argument. Match is
  * syntactic: the root file's relative path ends with the literal path, or its
  * base name equals it. Dynamic paths resolve to nothing (inconclusive).
+ *
+ * R1 (issue #194): real luci render paths are EXTENSIONLESS (`sysauth`,
+ * `themes/footstrap/partials/head`). The luci runtime builds the on-disk path as
+ * `${template_directory}/${path}.ut` with
+ * `const template_directory = '/usr/share/ucode/luci/template'`
+ * (luci@b2e0be4b modules/luci-base/ucode/runtime.uc:7, appended at :119). The
+ * repo-layout projection of that install prefix is a `template/` path component,
+ * so a literal `P` also resolves a root whose relative path matches
+ * `%/template/P.ut` (install-faithful suffix) or whose base name is `P.ut`
+ * (the same syntactic basename over-approximation the as-written matcher already
+ * uses; it admits same-named theme roots, e.g. `sysauth` -> luci-base + theme
+ * `sysauth.ut`). Only static literals/concatenations resolve; dynamic stays
+ * inconclusive. The `.ut`-append disjuncts only fire for extensionless `P`
+ * (a `P` already ending in `.ut` yields `P.ut.ut`, which matches nothing).
  */
 predicate resolvedTemplateRoot(UCODE::AstNode pathArg, UcodeMarkup::Markup root) {
   exists(string p | p = pathLiteral(pathArg) |
@@ -110,6 +124,10 @@ predicate resolvedTemplateRoot(UCODE::AstNode pathArg, UcodeMarkup::Markup root)
     root.getLocation().getFile().getRelativePath() = p
     or
     root.getLocation().getFile().getBaseName() = p
+    or
+    root.getLocation().getFile().getRelativePath().matches("%/template/" + p + ".ut")
+    or
+    root.getLocation().getFile().getBaseName() = p + ".ut"
   )
 }
 
@@ -274,7 +292,13 @@ private string markupPropertyName(UcodeMarkup::AstNode key) {
   result = markupStringLiteral(key)
 }
 
-/** The markup root resolved from a markup-side include path argument (D4). */
+/**
+ * The markup root resolved from a markup-side include path argument (D4).
+ * R1 (issue #194): include paths are extensionless too (`themes/footstrap/
+ * partials/head`, `header`); the same `template_directory/P.ut` install rule as
+ * `resolvedTemplateRoot` applies (runtime.uc:7/:119 at the pin). Static literals
+ * only; dynamic include paths stay inconclusive (never guessed).
+ */
 predicate resolvedIncludeRoot(UcodeMarkup::AstNode pathArg, UcodeMarkup::Markup root) {
   exists(string p | p = markupStringLiteral(pathArg) |
     root.getLocation().getFile().getRelativePath().matches("%/" + p)
@@ -282,6 +306,10 @@ predicate resolvedIncludeRoot(UcodeMarkup::AstNode pathArg, UcodeMarkup::Markup 
     root.getLocation().getFile().getRelativePath() = p
     or
     root.getLocation().getFile().getBaseName() = p
+    or
+    root.getLocation().getFile().getRelativePath().matches("%/template/" + p + ".ut")
+    or
+    root.getLocation().getFile().getBaseName() = p + ".ut"
   )
 }
 
@@ -290,18 +318,29 @@ predicate resolvedIncludeRoot(UcodeMarkup::AstNode pathArg, UcodeMarkup::Markup 
  * resolves to `child` and passes the same-named identifier through. The included
  * template's substitution referencing `name` inherits the parent's taint for
  * `name`. Dynamic include paths join nothing (inconclusive).
+ *
+ * R1 (issue #194): object SHORTHAND `{ name }` is a direct
+ * `shorthand_property_identifier` child of the object (NOT a `pair`), and is
+ * exactly `{ name: name }` — the same-named-identifier pass-through D4 joins.
+ * The pinned footstrap header.ut shorthand includes (:75/:166/:208) join this
+ * way; without this disjunct the 3 shorthand includes reconcile to 0 joins.
  */
 predicate includeScopeJoin(
   UcodeMarkup::Markup parent, UcodeMarkup::Markup child, string name
 ) {
-  exists(UcodeMarkup::CallExpression inc, UcodeMarkup::Object scope, UcodeMarkup::Pair p |
+  exists(UcodeMarkup::CallExpression inc, UcodeMarkup::Object scope |
     inc = parent.getAFieldOrChild*() and
     inc.getFunction().(UcodeMarkup::Identifier).getValue() = "include" and
     resolvedIncludeRoot(inc.getArguments().getChild(0), child) and
-    scope = inc.getArguments().getChild(1) and
-    p = scope.getChild(_) and
-    name = markupPropertyName(p.getKey()) and
-    p.getValue().(UcodeMarkup::Identifier).getValue() = name
+    scope = inc.getArguments().getChild(1)
+  |
+    exists(UcodeMarkup::Pair p |
+      p = scope.getChild(_) and
+      name = markupPropertyName(p.getKey()) and
+      p.getValue().(UcodeMarkup::Identifier).getValue() = name
+    )
+    or
+    name = scope.getChild(_).(UcodeMarkup::ShorthandPropertyIdentifier).getValue()
   )
 }
 
