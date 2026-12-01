@@ -73,11 +73,22 @@ def main():
         # Nested sanitizer chains: recursive unwrap; strength = OUTERMOST call (D2).
         ("nested.ut", 1, "render", "partial-entityencode"),        # entityencode(striptags(x))
         ("nested_rev.ut", 1, "render", "striptags-not-barrier"),   # striptags(entityencode(x))
+        # --- #194 M1a new-rule witnesses (existing rows above unchanged) ---
+        ("r1pos.ut", 1, "render", "raw"),                          # R1 extensionless install-layout path
+        ("r1child.ut", 1, "include", "raw"),                       # R1 extensionless include + shorthand join
+        ("r2pos.ut", 1, "render", "raw"),                          # R2 cross-file runtime.render dispatch
+        ("r3arrow.ut", 1, "render", "raw"),                        # method-identity form (a) arrow call:
+        ("r3assign.ut", 1, "render", "raw"),                       # method-identity form (b) methods.<name> table
     }
     # NEAR-MISS barrier (entityencode true, incl. nested chain behind an
     # outermost attribute-safe barrier) and NEGATIVE constant must be absent;
     # dynamic include child must be absent (inconclusive path joins nothing).
-    forbidden = {"barrier.ut", "negative.ut", "child_dyn.ut", "nested_barrier.ut"}
+    forbidden = {
+        "barrier.ut", "negative.ut", "child_dyn.ut", "nested_barrier.ut",
+        # #194 near-miss (barrier) / negative (constant) controls per new rule:
+        "r1barrier.ut", "r1neg.ut", "r2barrier.ut", "r2neg.ut",
+        "r3barrier.ut", "r3neg.ut",
+    }
     present_files = {s[0] for s in sinks}
 
     execs = set()
@@ -95,6 +106,9 @@ def main():
     expected_inconclusive = {
         ("inconclusive-render-path", "dynamic.uc"),
         ("inconclusive-include-path", "parent_dyn.ut"),
+        # #194: the R2 runtime mirror's loadfile(path, ...) has a dynamic formal
+        # path (faithful to runtime.uc:75) -> inconclusive render path.
+        ("inconclusive-render-path", "r2runtime.uc"),
     }
 
     failures = []
@@ -122,7 +136,10 @@ def main():
             print(f)
         sys.exit(1)
     print("PASS: 3/3 core witnesses (positive=positive.ut, near-miss=barrier.ut+dynamic.uc, "
-          "negative=negative.ut) plus D2/D4/exec/inconclusive controls")
+          "negative=negative.ut) plus D2/D4/exec/inconclusive controls; "
+          "#194 R1/R2/method-identity 3/3 witnesses (r1pos/r2pos/r3arrow+r3assign positive, "
+          "r1/r2/r3 barrier near-miss, r1/r2/r3 neg negative) + R1 shorthand include + "
+          "r2runtime dynamic-path inconclusive")
 
 
 if __name__ == "__main__":
