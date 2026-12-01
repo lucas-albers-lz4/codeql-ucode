@@ -60,11 +60,11 @@ class TemplateLoadCall extends NamedCall {
 }
 
 /**
- * Holds if `call` invokes a template bound from `load` with exactly one scope
- * object argument (D1). Association is same-file binding of the load result to
- * the called name; not CFG/SSA.
+ * Same-file D1 render shape (unchanged from #182): `call` invokes a template
+ * bound from `load` with exactly one scope object argument. Association is
+ * same-file binding of the load result to the called name; not CFG/SSA.
  */
-predicate renderCall(NamedCall call, TemplateLoadCall load, UCODE::Object scope) {
+private predicate renderCallSameFile(NamedCall call, TemplateLoadCall load, UCODE::Object scope) {
   argCount(call, 1) and
   scope = call.getArgument(0) and
   exists(UCODE::VariableDeclarator d |
@@ -72,6 +72,180 @@ predicate renderCall(NamedCall call, TemplateLoadCall load, UCODE::Object scope)
     d.getName().getValue() = call.getName() and
     d.getLocation().getFile() = call.getLocation().getFile()
   )
+}
+
+/**
+ * R2 (issue #194): the luci runtime `render_ucode` method body — the
+ * `render_ucode: function(path, scope) { ... }` pair-value whose body holds a
+ * `loadfile` on its first formal parameter. Verified at
+ * luci@b2e0be4b modules/luci-base/ucode/runtime.uc:74-81 (loadfile at :75).
+ * Identified structurally (not by file name); the enumerated real shape.
+ */
+private UCODE::FunctionExpression renderUcodeFn() {
+  exists(UCODE::Pair m |
+    propertyName(m.getKey()) = "render_ucode" and
+    result = m.getValue() and
+    exists(TemplateLoadCall load |
+      load.getParent*() = result.getBody() and
+      load.getPathArgument().(UCODE::Identifier).getValue() =
+        result.getParameters().getChild(0).(UCODE::Identifier).getValue()
+    )
+  )
+}
+
+/** R2: the `loadfile(path, {raw_mode:false})` inside `render_ucode` (runtime.uc:75). */
+private TemplateLoadCall renderUcodeLoad() {
+  exists(UCODE::FunctionExpression fn |
+    fn = renderUcodeFn() and
+    result.getParent*() = fn.getBody() and
+    result.getPathArgument().(UCODE::Identifier).getValue() =
+      fn.getParameters().getChild(0).(UCODE::Identifier).getValue()
+  )
+}
+
+/**
+ * R2 shape A: cross-file method dispatch `runtime.render(<path>, <scope>)` — the
+ * dispatcher.uc entry sites (e.g. :953/:960 at the pin). Bounded syntactic shape:
+ * member callee `runtime.render`, exactly two arguments. This is the enumerated
+ * entry to the runtime render chain; it is NOT generic call-graph inference.
+ */
+private predicate runtimeRenderEntry(
+  UCODE::CallExpression entry, UCODE::AstNode pathActual, UCODE::AstNode scopeActual
+) {
+  exists(UCODE::MemberExpression callee |
+    callee = entry.getFunction() and
+    callee.getObject().(UCODE::Identifier).getValue() = "runtime" and
+    callee.getProperty().getValue() = "render" and
+    argCount(entry, 2) and
+    pathActual = entry.getArguments().getChild(0) and
+    scopeActual = entry.getArguments().getChild(1)
+  )
+}
+
+/**
+ * R2: the entry actuals reaching `render_ucode`'s formals through the enumerated
+ * runtime chain `render -> render_any -> render_ucode`
+ * (runtime.uc:139->141->118->127->74 at the pin). Modeled call-site-insensitively:
+ * `render_ucode`'s `path`/`scope` formals bind to the actuals of the enumerated
+ * `runtime.render` entry shape. Per-invocation pairing is out of scope (no generic
+ * call-graph). `render_any` wraps the path as `${template_directory}/${path}.ut`
+ * (the R1 install rule) and the scope as `proto(scope ?? {}, ...)`; top-level
+ * scope names (D1) pass through both unchanged.
+ */
+private predicate dispatchActuals(UCODE::AstNode pathActual, UCODE::AstNode scopeActual) {
+  runtimeRenderEntry(_, pathActual, scopeActual)
+}
+
+/** Unwrap `X ?? {}` coalesce to `X` (the scope object with optional fallback). */
+private UCODE::AstNode unwrapCoalesce(UCODE::AstNode n) {
+  result = n
+  or
+  exists(UCODE::BinaryExpression b |
+    b = n and b.getOperator() = "??" and b.getRight() instanceof UCODE::Object |
+    result = unwrapCoalesce(b.getLeft())
+  )
+}
+
+/**
+ * R2 shape B: the 3/4-arg render-execution wrappers INSIDE `render_ucode`:
+ * `call(tmplfunc, null, scope ?? {})` (runtime.uc:80) and
+ * `render(call, tmplfunc, null, scope ?? {})` (runtime.uc:78). `tmplfunc` is the
+ * load-bound name; the scope argument is `render_ucode`'s scope formal, optionally
+ * coalesced `?? {}`. The associated load is the same-file `render_ucode` loadfile.
+ */
+private predicate wrapperCall(UCODE::CallExpression call, TemplateLoadCall load) {
+  load = renderUcodeLoad() and
+  call.getParent*() = renderUcodeFn().getBody() and
+  exists(UCODE::Identifier tmplfunc, UCODE::AstNode scopeArg |
+    (
+      call.getFunction().(UCODE::Identifier).getValue() = "call" and
+      argCount(call, 3) and
+      tmplfunc = call.getArguments().getChild(0) and
+      call.getArguments().getChild(1) instanceof UCODE::Null and
+      scopeArg = call.getArguments().getChild(2)
+      or
+      call.getFunction().(UCODE::Identifier).getValue() = "render" and
+      argCount(call, 4) and
+      call.getArguments().getChild(0).(UCODE::Identifier).getValue() = "call" and
+      tmplfunc = call.getArguments().getChild(1) and
+      call.getArguments().getChild(2) instanceof UCODE::Null and
+      scopeArg = call.getArguments().getChild(3)
+    ) and
+    exists(UCODE::VariableDeclarator d |
+      d.getValue() = load and
+      d.getName().getValue() = tmplfunc.getValue() and
+      d.getLocation().getFile() = call.getLocation().getFile()
+    ) and
+    unwrapCoalesce(scopeArg).(UCODE::Identifier).getValue() =
+      renderUcodeFn().getParameters().getChild(1).(UCODE::Identifier).getValue()
+  )
+}
+
+/**
+ * Resolve a render scope argument to its object: an object literal directly, or
+ * an identifier bound same-file to an object (declarator or assignment). The
+ * dispatcher.uc sysauth scope is `let scope = { duser:'root', fuser:user }`
+ * (:948) passed by identifier at :953/:960.
+ */
+private UCODE::Object scopeObject(UCODE::AstNode arg) {
+  result = arg
+  or
+  exists(UCODE::Identifier id |
+    id = arg and
+    (
+      exists(UCODE::VariableDeclarator d |
+        d.getName().getValue() = id.getValue() and
+        d.getValue() = result and
+        d.getLocation().getFile() = id.getLocation().getFile()
+      )
+      or
+      exists(UCODE::AssignmentExpression a |
+        a.getLeft().(UCODE::Identifier).getValue() = id.getValue() and
+        a.getRight() = result and
+        a.getLocation().getFile() = id.getLocation().getFile()
+      )
+    )
+  )
+}
+
+/**
+ * Holds if `call` is an admitted render call (D1) invoking the template bound
+ * from `load` with scope object `scope`. Three enumerated shapes: the unchanged
+ * same-file single-scope-object call; R2 cross-file `runtime.render(path, scope)`;
+ * R2 `call/render(tmplfunc, null, scope ?? {})` wrappers inside `render_ucode`.
+ * The call type is widened from `NamedCall` to `UCODE::CallExpression` to admit
+ * the member-callee dispatch shape; all #182 same-file rows are preserved.
+ */
+predicate renderCall(UCODE::CallExpression call, TemplateLoadCall load, UCODE::Object scope) {
+  renderCallSameFile(call, load, scope)
+  or
+  exists(UCODE::AstNode scopeActual |
+    runtimeRenderEntry(call, _, scopeActual) and
+    load = renderUcodeLoad() and
+    scope = scopeObject(scopeActual)
+  )
+  or
+  exists(UCODE::AstNode scopeActual |
+    wrapperCall(call, load) and
+    dispatchActuals(_, scopeActual) and
+    scope = scopeObject(scopeActual)
+  )
+}
+
+/**
+ * The path argument to resolve for an admitted render call. Same-file shape: the
+ * load's own path argument. R2 shape A: the entry call's path actual. R2 shape B:
+ * the entry path actual traced through the enumerated chain (the load's raw path
+ * argument is `render_ucode`'s `path` formal, which is dynamic on its own).
+ */
+private predicate renderPathSource(
+  UCODE::CallExpression call, TemplateLoadCall load, UCODE::AstNode pathArg
+) {
+  renderCallSameFile(call, load, _) and pathArg = load.getPathArgument()
+  or
+  runtimeRenderEntry(call, pathArg, _)
+  or
+  wrapperCall(call, load) and dispatchActuals(pathArg, _)
 }
 
 /**
@@ -142,11 +316,12 @@ predicate inconclusiveRenderPath(UCODE::AstNode pathArg) {
  * the resolved template root (D1).
  */
 predicate renderScopeName(
-  NamedCall call, UcodeMarkup::Markup root, string name, UCODE::AstNode value
+  UCODE::CallExpression call, UcodeMarkup::Markup root, string name, UCODE::AstNode value
 ) {
-  exists(TemplateLoadCall load, UCODE::Object scope, UCODE::Pair p |
+  exists(TemplateLoadCall load, UCODE::Object scope, UCODE::Pair p, UCODE::AstNode pathArg |
     renderCall(call, load, scope) and
-    resolvedTemplateRoot(load.getPathArgument(), root) and
+    renderPathSource(call, load, pathArg) and
+    resolvedTemplateRoot(pathArg, root) and
     p = scope.getChild(_) and
     name = propertyName(p.getKey()) and
     value = p.getValue()
@@ -251,7 +426,7 @@ private string sinkStrength(UcodeMarkup::ExpressionTag tag) {
  * syntactic association, not a `localFlowStep` edge.
  */
 predicate substitutionSink(
-  UcodeMarkup::ExpressionTag tag, string name, NamedCall call, string strength
+  UcodeMarkup::ExpressionTag tag, string name, UCODE::CallExpression call, string strength
 ) {
   exists(UcodeMarkup::Markup root, UCODE::AstNode value |
     renderScopeName(call, root, name, value) and
@@ -355,7 +530,7 @@ predicate inconclusiveIncludePath(UcodeMarkup::CallExpression inc) {
  * name joined from a tainted render scope in the parent template.
  */
 predicate includeSubstitutionSink(
-  UcodeMarkup::ExpressionTag tag, string name, NamedCall call, string strength
+  UcodeMarkup::ExpressionTag tag, string name, UCODE::CallExpression call, string strength
 ) {
   exists(UcodeMarkup::Markup parent, UcodeMarkup::Markup child, UCODE::AstNode value |
     renderScopeName(call, parent, name, value) and
@@ -373,7 +548,7 @@ predicate includeSubstitutionSink(
  * (`system`/`popen`): the call result is bound to a name used as a sink argument
  * in the same file. Syntactic, same-file; not CFG/SSA.
  */
-predicate renderResultReachesExec(NamedCall render, NamedCall execSink) {
+predicate renderResultReachesExec(UCODE::CallExpression render, NamedCall execSink) {
   exists(UCODE::VariableDeclarator d, UCODE::Identifier use |
     d.getValue() = render and
     use.getValue() = d.getName().getValue() and
@@ -392,7 +567,7 @@ predicate renderResultReachesExec(NamedCall render, NamedCall execSink) {
 predicate interpolationExecDiagnostic(
   UcodeMarkup::ExpressionTag tag, string name, NamedCall execSink
 ) {
-  exists(NamedCall render |
+  exists(UCODE::CallExpression render |
     substitutionSink(tag, name, render, _) and
     renderResultReachesExec(render, execSink)
   )
