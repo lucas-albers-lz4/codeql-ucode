@@ -362,9 +362,19 @@ predicate resolvedTemplateRoot(UCODE::AstNode pathArg, UcodeMarkup::Markup root)
   )
 }
 
-/** Holds if a `.uc` render path argument is dynamic/computed (inconclusive). */
+/**
+ * Holds if a `.uc` render path argument is dynamic/computed (inconclusive).
+ * Covers both the loadfile path argument and the path ACTUAL at an admitted R2
+ * `runtime.render(<path>, <scope>)` entry site (dispatcher.uc:953/:960 shape):
+ * a dynamic entry path resolves no root and is recorded inconclusive, never
+ * guessed (D4). Gate finding 3 (#196).
+ */
 predicate inconclusiveRenderPath(UCODE::AstNode pathArg) {
-  exists(TemplateLoadCall load | pathArg = load.getPathArgument()) and
+  (
+    exists(TemplateLoadCall load | pathArg = load.getPathArgument())
+    or
+    runtimeRenderEntry(_, pathArg, _)
+  ) and
   not exists(pathLiteral(pathArg))
 }
 

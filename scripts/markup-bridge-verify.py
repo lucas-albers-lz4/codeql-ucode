@@ -122,6 +122,9 @@ def main():
         # #194: the R2 runtime mirror's loadfile(path, ...) has a dynamic formal
         # path (faithful to runtime.uc:75) -> inconclusive render path.
         ("inconclusive-render-path", "r2runtime.uc"),
+        # #196 gate finding 3: dynamic path ACTUAL at a real runtime.render entry
+        # site (dispatcher.uc:953/:960 shape) -> inconclusive render path.
+        ("inconclusive-render-path", "r2dyn.uc"),
     }
 
     failures = []
