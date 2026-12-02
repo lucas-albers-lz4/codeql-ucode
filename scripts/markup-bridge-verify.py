@@ -145,6 +145,18 @@ def main():
     if "r2scope.uc" in rc_files:
         failures.append("method-scoping near-miss r2scope.uc produced a renderCall row "
                         "(cross-function scope joined)")
+    # Finding 4: shape A direct call (r2dispatch.uc:7) and shape B wrapper calls
+    # (r2runtime.uc:12 render(...), :14 call(...)) each independently present, so a
+    # regression that kills wrapperCall fails even though shape A still yields the
+    # shared r2pos.ut sink.
+    shape_a = ("r2dispatch.uc", 7)
+    shape_b = {("r2runtime.uc", 12), ("r2runtime.uc", 14)}
+    if shape_a not in render_calls:
+        failures.append(f"R2 shape A (direct runtime.render) witness missing: {shape_a}")
+    missing_b = shape_b - render_calls
+    if missing_b:
+        failures.append(f"R2 shape B (wrapper) witnesses missing: {sorted(missing_b)} "
+                        "(wrapperCall regression?)")
 
     print("=== witness table ===")
     for s in sorted(sinks):
