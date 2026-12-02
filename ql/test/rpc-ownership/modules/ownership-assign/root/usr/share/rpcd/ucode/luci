@@ -1,0 +1,18 @@
+'use strict';
+
+import { popen } from 'fs';
+
+const methods = {};
+methods.sourceOnly = {
+  call: function(request) {
+    const assignCmd = request.args.cmd;
+  }
+};
+methods.sinkOnly = {
+  call: function(request) {
+    const assignCmd = 'fixed';
+    popen(assignCmd);
+  }
+};
+
+return methods;

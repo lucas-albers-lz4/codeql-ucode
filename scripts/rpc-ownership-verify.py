@@ -156,7 +156,7 @@ def verify(source: Path, results: Path) -> None:
         for src_name, src_role, message, sink_name, sink_role, sink_name_string in symbolic:
             expected.append([identity(src_name, src_role), message, identity(sink_name, sink_role), sink_name_string])
         exact_counter(actual, expected, query)
-    print("PASS exact ownership baseline: 12 eligible entities and positive-only query rows")
+    print("PASS exact ownership baseline: 18 eligible entities and positive-only query rows")
 
 
 def verify_mutant(source: Path, results: Path) -> None:
@@ -179,19 +179,23 @@ def verify_mutant(source: Path, results: Path) -> None:
     request.extend([
         ["cross-source", "outer", "probe request.args reaches popen", "cross-sink", "sink", "popen"],
         ["same-file", "outer", "sinkOnly request.args reaches popen", "same-file", "sink", "popen"],
+        ["arrow", "outer", "sinkOnly request.args reaches popen", "arrow", "sink", "popen"],
+        ["assign", "outer", "sinkOnly request.args reaches popen", "assign", "sink", "popen"],
     ])
     local = [list(row) for row in expected["LocalTaint.ql"]]
     for source_role in ("outer", "inner"):
         local.extend([
             ["cross-source", source_role, "request.args reaches popen in luci", "cross-sink", "sink", "popen"],
             ["same-file", source_role, "request.args reaches popen in luci", "same-file", "sink", "popen"],
+            ["arrow", source_role, "request.args reaches popen in luci", "arrow", "sink", "popen"],
+            ["assign", source_role, "request.args reaches popen in luci", "assign", "sink", "popen"],
         ])
     for query, symbolic in (("RequestArgsExec.ql", request), ("LocalTaint.ql", local)):
         actual = normalized(tuples(json.loads((results / f"mutant-{query}.json").read_text())), source)
         rows = [[identity(a, b), message, identity(c, d), sink]
                 for a, b, message, c, d, sink in symbolic]
         exact_counter(actual, rows, f"actual owner mutation {query}")
-    print("PASS actual independent-owner mutation: exact cross-file and same-file extra rows")
+    print("PASS actual independent-owner mutation: exact extra rows across function, arrow, and assignment arms")
 
 
 def main() -> None:
