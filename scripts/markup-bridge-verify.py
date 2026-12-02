@@ -54,6 +54,9 @@ def main():
                       a.db, a.qlpath, os.path.join(a.evidence, "interpolation-exec.bqrs"))
     inc = run_query(a.codeql, os.path.join(m4, "MarkupInconclusive.ql"),
                     a.db, a.qlpath, os.path.join(a.evidence, "markup-inconclusive.bqrs"))
+    # #196 gate findings 2 & 4: per-call-site render association inventory.
+    rc = run_query(a.codeql, os.path.join(m4, "MarkupRenderCalls.ql"),
+                   a.db, a.qlpath, os.path.join(a.evidence, "markup-render-calls.bqrs"))
 
     # sinks: (basename, line, via, strength)
     sinks = set()
@@ -91,7 +94,9 @@ def main():
     forbidden = {
         "barrier.ut", "negative.ut", "child_dyn.ut", "nested_barrier.ut",
         # #194 near-miss (barrier) / negative (constant) controls per new rule:
-        "r1barrier.ut", "r1neg.ut", "r2barrier.ut", "r2neg.ut",
+        "r1barrier.ut", "r1neg.ut",
+        "r2barrier.ut", "r2neg.ut",
+        "r2scope.ut",  # #196 gate finding 2: cross-function scope near-miss template (no sink)
         "r3barrier.ut", "r3neg.ut",
         # #196 gate finding 1: near-miss siblings the UNESCAPED `%`/`_` wildcards
         # previously false-matched. After likeEscape they resolve nothing (new negatives).
@@ -128,6 +133,18 @@ def main():
         failures.append(f"exec mismatch: got={sorted(execs)} exp={sorted(expected_execs)}")
     if inconclusive != expected_inconclusive:
         failures.append(f"inconclusive mismatch: got={sorted(inconclusive)} exp={sorted(expected_inconclusive)}")
+
+    # Render-call inventory: (basename, line) per admitted renderCall site.
+    render_calls = set()
+    for row in rc[1:]:
+        if row:
+            render_calls.add(basename_line(row[0]))
+    rc_files = {f for f, _ in render_calls}
+    # Finding 2: a scope bound in one function must not join a render call in a
+    # sibling function -> r2scope.uc admits NO render call.
+    if "r2scope.uc" in rc_files:
+        failures.append("method-scoping near-miss r2scope.uc produced a renderCall row "
+                        "(cross-function scope joined)")
 
     print("=== witness table ===")
     for s in sorted(sinks):

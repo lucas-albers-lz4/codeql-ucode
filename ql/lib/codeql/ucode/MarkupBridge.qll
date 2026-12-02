@@ -182,10 +182,30 @@ private predicate wrapperCall(UCODE::CallExpression call, TemplateLoadCall load)
 }
 
 /**
+ * Holds if `a` and `b` sit in the same enclosing function (issue #196 gate
+ * finding 2). In an rpcd method this is `sameRpcMethod`; otherwise the two nodes
+ * must share an enclosing FunctionExpression/ArrowFunction. Mirrors the
+ * `sameRpcMethod` enclosing-function idiom: two sibling functions have no common
+ * function ancestor, so a scope bound in one never joins a render call in the
+ * other.
+ */
+private predicate sameEnclosingFunction(UCODE::AstNode a, UCODE::AstNode b) {
+  sameRpcMethod(a, b)
+  or
+  exists(UCODE::FunctionExpression f | a.getParent*() = f and b.getParent*() = f)
+  or
+  exists(UCODE::ArrowFunction f | a.getParent*() = f and b.getParent*() = f)
+}
+
+/**
  * Resolve a render scope argument to its object: an object literal directly, or
  * an identifier bound same-file to an object (declarator or assignment). The
  * dispatcher.uc sysauth scope is `let scope = { duser:'root', fuser:user }`
  * (:948) passed by identifier at :953/:960.
+ *
+ * Gate finding 2 (#196): the identifier binding and the use must share the same
+ * enclosing function (`sameEnclosingFunction`), so a same-named scope object
+ * declared in a DIFFERENT function is never joined to this render call.
  */
 private UCODE::Object scopeObject(UCODE::AstNode arg) {
   result = arg
@@ -196,13 +216,15 @@ private UCODE::Object scopeObject(UCODE::AstNode arg) {
       exists(UCODE::VariableDeclarator d |
         d.getName().getValue() = id.getValue() and
         d.getValue() = result and
-        d.getLocation().getFile() = id.getLocation().getFile()
+        d.getLocation().getFile() = id.getLocation().getFile() and
+        sameEnclosingFunction(id, d)
       )
       or
       exists(UCODE::AssignmentExpression a |
         a.getLeft().(UCODE::Identifier).getValue() = id.getValue() and
         a.getRight() = result and
-        a.getLocation().getFile() = id.getLocation().getFile()
+        a.getLocation().getFile() = id.getLocation().getFile() and
+        sameEnclosingFunction(id, a)
       )
     )
   )
