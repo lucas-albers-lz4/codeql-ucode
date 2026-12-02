@@ -79,6 +79,11 @@ def main():
         ("r2pos.ut", 1, "render", "raw"),                          # R2 cross-file runtime.render dispatch
         ("r3arrow.ut", 1, "render", "raw"),                        # method-identity form (a) arrow call:
         ("r3assign.ut", 1, "render", "raw"),                       # method-identity form (b) methods.<name> table
+        # --- #196 gate finding 1: LIKE-wildcard escape regression ---
+        # Literal paths containing `%`/`_` resolve ONLY their literal root.
+        ("w%ld_head.ut", 1, "render", "raw"),                      # single-component literal positive
+        ("head.ut", 1, "render", "raw"),                           # multi-component install-layout positive (escaped matcher only)
+        ("w%ld_inc.ut", 1, "include", "raw"),                      # include-side literal positive
     }
     # NEAR-MISS barrier (entityencode true, incl. nested chain behind an
     # outermost attribute-safe barrier) and NEGATIVE constant must be absent;
@@ -88,6 +93,9 @@ def main():
         # #194 near-miss (barrier) / negative (constant) controls per new rule:
         "r1barrier.ut", "r1neg.ut", "r2barrier.ut", "r2neg.ut",
         "r3barrier.ut", "r3neg.ut",
+        # #196 gate finding 1: near-miss siblings the UNESCAPED `%`/`_` wildcards
+        # previously false-matched. After likeEscape they resolve nothing (new negatives).
+        "wXldYhead.ut", "wXldYinc.ut",
     }
     present_files = {s[0] for s in sinks}
 

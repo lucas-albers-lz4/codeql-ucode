@@ -286,6 +286,26 @@ private string pathLiteral(UCODE::AstNode n) {
 }
 
 /**
+ * Escape the CodeQL LIKE metacharacters in a literal path segment before it is
+ * interpolated into a `matches` pattern (issue #196 gate finding 1). In CodeQL
+ * `string.matches`, `%` matches any sequence and `_` any single character; a
+ * literal template path containing them (e.g. `w%ld_head`) would otherwise act
+ * as a wildcard and resolve unrelated sibling roots.
+ *
+ * CodeQL `matches` has NO bracket character-class support: `[%]` is the three
+ * literal characters `[`, `%`, `]`, not a class (verified empirically —
+ * `"a%b".matches("a[%]b")` is false). The correct escape is a backslash prefix:
+ * `\%`, `\_`, and `\\` for a literal backslash. `[` and `]` are ordinary literal
+ * characters in CodeQL LIKE and need no escaping. Backslash is escaped FIRST so
+ * the escapes added for `%`/`_` are not themselves re-escaped. `replaceAll` is
+ * literal (non-regex) substitution.
+ */
+bindingset[s]
+private string likeEscape(string s) {
+  result = s.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_")
+}
+
+/**
  * The markup template root resolved from a `.uc` render path argument. Match is
  * syntactic: the root file's relative path ends with the literal path, or its
  * base name equals it. Dynamic paths resolve to nothing (inconclusive).
@@ -303,16 +323,18 @@ private string pathLiteral(UCODE::AstNode n) {
  * `sysauth.ut`). Only static literals/concatenations resolve; dynamic stays
  * inconclusive. The `.ut`-append disjuncts only fire for extensionless `P`
  * (a `P` already ending in `.ut` yields `P.ut.ut`, which matches nothing).
+ * The literal `P` is `likeEscape`d before interpolation into the `matches`
+ * patterns so `%`/`_` in a real path stay literal (gate finding 1).
  */
 predicate resolvedTemplateRoot(UCODE::AstNode pathArg, UcodeMarkup::Markup root) {
   exists(string p | p = pathLiteral(pathArg) |
-    root.getLocation().getFile().getRelativePath().matches("%/" + p)
+    root.getLocation().getFile().getRelativePath().matches("%/" + likeEscape(p))
     or
     root.getLocation().getFile().getRelativePath() = p
     or
     root.getLocation().getFile().getBaseName() = p
     or
-    root.getLocation().getFile().getRelativePath().matches("%/template/" + p + ".ut")
+    root.getLocation().getFile().getRelativePath().matches("%/template/" + likeEscape(p) + ".ut")
     or
     root.getLocation().getFile().getBaseName() = p + ".ut"
   )
@@ -488,13 +510,13 @@ private string markupPropertyName(UcodeMarkup::AstNode key) {
  */
 predicate resolvedIncludeRoot(UcodeMarkup::AstNode pathArg, UcodeMarkup::Markup root) {
   exists(string p | p = markupStringLiteral(pathArg) |
-    root.getLocation().getFile().getRelativePath().matches("%/" + p)
+    root.getLocation().getFile().getRelativePath().matches("%/" + likeEscape(p))
     or
     root.getLocation().getFile().getRelativePath() = p
     or
     root.getLocation().getFile().getBaseName() = p
     or
-    root.getLocation().getFile().getRelativePath().matches("%/template/" + p + ".ut")
+    root.getLocation().getFile().getRelativePath().matches("%/template/" + likeEscape(p) + ".ut")
     or
     root.getLocation().getFile().getBaseName() = p + ".ut"
   )
