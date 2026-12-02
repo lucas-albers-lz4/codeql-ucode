@@ -182,19 +182,36 @@ private predicate wrapperCall(UCODE::CallExpression call, TemplateLoadCall load)
 }
 
 /**
- * Holds if `a` and `b` sit in the same enclosing function (issue #196 gate
- * finding 2). In an rpcd method this is `sameRpcMethod`; otherwise the two nodes
- * must share an enclosing FunctionExpression/ArrowFunction. Mirrors the
- * `sameRpcMethod` enclosing-function idiom: two sibling functions have no common
- * function ancestor, so a scope bound in one never joins a render call in the
- * other.
+ * Holds if `a` and `b` sit in the same *nearest* enclosing function (issue #196
+ * gate findings 2+6). Uses the innermost function node containing each argument,
+ * NOT a shared function ancestor: two sibling callbacks nested under one RPC
+ * method have different nearest functions and therefore never join, so a scope
+ * object bound in one callback cannot be associated with a render call made in
+ * another. This is deliberately stricter than `sameRpcMethod` (which shares one
+ * method node across sibling callbacks); this bridge predicate must not admit
+ * that. Two nodes with no enclosing function in the same file compare equal.
  */
+private predicate isFunctionLike(UCODE::AstNode f) {
+  f instanceof UCODE::FunctionExpression or f instanceof UCODE::ArrowFunction
+}
+
+/** The innermost function node strictly containing `n`, if any. */
+private UCODE::AstNode nearestEnclosingFunction(UCODE::AstNode n) {
+  result = n.getParent*() and
+  isFunctionLike(result) and
+  not exists(UCODE::AstNode inner |
+    inner = n.getParent+() and inner.getParent+() = result and isFunctionLike(inner)
+  )
+}
+
 private predicate sameEnclosingFunction(UCODE::AstNode a, UCODE::AstNode b) {
-  sameRpcMethod(a, b)
+  exists(UCODE::AstNode f | nearestEnclosingFunction(a) = f and nearestEnclosingFunction(b) = f)
   or
-  exists(UCODE::FunctionExpression f | a.getParent*() = f and b.getParent*() = f)
-  or
-  exists(UCODE::ArrowFunction f | a.getParent*() = f and b.getParent*() = f)
+  (
+    not exists(nearestEnclosingFunction(a)) and
+    not exists(nearestEnclosingFunction(b)) and
+    a.getLocation().getFile() = b.getLocation().getFile()
+  )
 }
 
 /**
@@ -203,9 +220,12 @@ private predicate sameEnclosingFunction(UCODE::AstNode a, UCODE::AstNode b) {
  * dispatcher.uc sysauth scope is `let scope = { duser:'root', fuser:user }`
  * (:948) passed by identifier at :953/:960.
  *
- * Gate finding 2 (#196): the identifier binding and the use must share the same
- * enclosing function (`sameEnclosingFunction`), so a same-named scope object
- * declared in a DIFFERENT function is never joined to this render call.
+ * Gate findings 2+6 (#196): the identifier binding and the use must be inside
+ * the SAME nearest enclosing function, so neither a same-named scope object in
+ * a different function nor sibling callbacks nested under one RPC method can
+ * join. Delegates NO shared-ancestor semantics: `sameRpcMethod` (one method
+ * node, possibly via different nested callbacks) is intentionally NOT used
+ * here because it admits sibling callbacks.
  */
 private UCODE::Object scopeObject(UCODE::AstNode arg) {
   result = arg

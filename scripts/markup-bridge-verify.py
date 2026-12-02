@@ -86,6 +86,7 @@ def main():
         # Literal paths containing `%`/`_` resolve ONLY their literal root.
         ("w%ld_head.ut", 1, "render", "raw"),                      # single-component literal positive
         ("head.ut", 1, "render", "raw"),                           # multi-component install-layout positive (escaped matcher only)
+        ("r2sib.ut", 1, "render", "raw"),                          # #196 finding 6: same-callback join positive (r2sib.uc:14)
         ("w%ld_inc.ut", 1, "include", "raw"),                      # include-side literal positive
     }
     # NEAR-MISS barrier (entityencode true, incl. nested chain behind an
@@ -160,6 +161,15 @@ def main():
     if missing_b:
         failures.append(f"R2 shape B (wrapper) witnesses missing: {sorted(missing_b)} "
                         "(wrapperCall regression?)")
+    # Finding 6: same-callback scope+render joins (line 14) while the sibling-
+    # callback twin (line 19) must NOT: nearest-enclosing-function, not shared
+    # ancestor. Positive first so the negative can never pass by unresolvability.
+    if ("r2sib.uc", 14) not in render_calls:
+        failures.append("finding-6 positive r2sib.uc:14 (same-callback scope join) "
+                        "missing — join machinery broken")
+    if ("r2sib.uc", 19) in render_calls:
+        failures.append("finding-6 near-miss r2sib.uc:19 produced a renderCall row "
+                        "(sibling-callback scope joined via shared-ancestor semantics)")
 
     print("=== witness table ===")
     for s in sorted(sinks):
