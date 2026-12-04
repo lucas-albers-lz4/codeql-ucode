@@ -37,10 +37,10 @@ routing = json.loads(pathlib.Path(sys.argv[1]).read_text())
 source = pathlib.Path(sys.argv[2]).resolve()
 manifest = json.loads((source.parent / "rpc-ownership-manifest.json").read_text())
 paths = {str((source / item["path"]).resolve()) for item in manifest["files"].values()}
-expected = {"input_count": 5, "plain_count": 5, "markup_count": 0,
+expected = {"input_count": 7, "plain_count": 7, "markup_count": 0,
             "markup_inconclusive_count": 0, "uncertain_count": 0,
             "excluded_count": 0, "duplicate_input_count": 0}
-if any(routing.get(k) != v for k, v in expected.items()) or len(routing.get("decisions", [])) != 5:
+if any(routing.get(k) != v for k, v in expected.items()) or len(routing.get("decisions", [])) != 7:
     raise SystemExit(f"unexpected complete routing totals: {routing}")
 seen = set()
 for row in routing["decisions"]:
@@ -50,7 +50,7 @@ for row in routing["decisions"]:
     seen.add(row.get("path"))
 if seen != paths:
     raise SystemExit(f"routing source identities differ: missing={paths-seen}, extra={seen-paths}")
-print("PASS routing: exactly five intended plain fixture identities")
+print("PASS routing: exactly seven intended plain fixture identities")
 PY
 
 codeql database finalize "$DB"

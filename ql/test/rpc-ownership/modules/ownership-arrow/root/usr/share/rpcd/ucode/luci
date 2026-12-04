@@ -1,0 +1,19 @@
+'use strict';
+
+import { popen } from 'fs';
+
+const methods = {
+  sourceOnly: {
+    call: (request) => {
+      const arrowCmd = request.args.cmd;
+    }
+  },
+  sinkOnly: {
+    call: (request) => {
+      const arrowCmd = 'fixed';
+      popen(arrowCmd);
+    }
+  }
+};
+
+return methods;

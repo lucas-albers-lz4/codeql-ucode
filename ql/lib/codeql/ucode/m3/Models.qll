@@ -371,8 +371,27 @@ string propertyName(UCODE::AstNode n) {
   result = n.(UCODE::Identifier).getValue()
 }
 
-/** `name: { call: function(...) { ... } }` method body. */
-UCODE::FunctionExpression rpcCallFn(string name) {
+/**
+ * A rpcd `call:` method body function. Union of the #182 function-expression
+ * form and the R3 (issue #194) arrow-function form. Consumers query enclosure via
+ * `getParent*()` only, so the union admits real pinned arrow methods
+ * (docker_rpc.uc: 58 `call: (...) => ...`) without changing FunctionExpression
+ * behavior or `sameRpcMethod` semantics.
+ */
+class RpcCallFunction extends UCODE::AstNode {
+  RpcCallFunction() {
+    this instanceof UCODE::FunctionExpression or this instanceof UCODE::ArrowFunction
+  }
+}
+
+/**
+ * `name: { call: function(...) { ... } }` method body, plus the R3 real pinned
+ * forms: (a) object-literal `call:` arrow values (admitted by the widened return
+ * type — docker_rpc.uc), and (b) `methods.<name> = { call: ... }` assignment
+ * tables (tailscale.uc: 7). The #182 object-literal FunctionExpression form is
+ * unchanged.
+ */
+RpcCallFunction rpcCallFn(string name) {
   exists(UCODE::Pair method, UCODE::Pair callPair, UCODE::Object body |
     name = propertyName(method.getKey()) and
     body = method.getValue() and
@@ -380,17 +399,31 @@ UCODE::FunctionExpression rpcCallFn(string name) {
     propertyName(callPair.getKey()) = "call" and
     result = callPair.getValue()
   )
+  or
+  // R3 form b: methods.<name> = { call: ... } assignment table.
+  exists(
+    UCODE::AssignmentExpression a, UCODE::MemberExpression lhs, UCODE::Object body,
+    UCODE::Pair callPair
+  |
+    a.getLeft() = lhs and
+    lhs.getObject().(UCODE::Identifier).getValue() = "methods" and
+    name = propertyName(lhs.getProperty()) and
+    body = a.getRight() and
+    callPair = body.getChild(_) and
+    propertyName(callPair.getKey()) = "call" and
+    result = callPair.getValue()
+  )
 }
 
 /** `getFeatures: { call: function(...) { ... } }`. */
-UCODE::FunctionExpression getFeaturesCallFn() { result = rpcCallFn("getFeatures") }
+RpcCallFunction getFeaturesCallFn() { result = rpcCallFn("getFeatures") }
 
 /** Holds if `n` is inside the `getFeatures.call` function. */
 predicate inGetFeaturesCall(UCODE::AstNode n) { n.getParent*() = getFeaturesCallFn() }
 
 /** Enclosing rpcd method name for a node inside `methods.<name>.call`. */
 string rpcMethodName(UCODE::AstNode n) {
-  exists(string name, UCODE::FunctionExpression fn |
+  exists(string name, RpcCallFunction fn |
     fn = rpcCallFn(name) and
     n.getParent*() = fn and
     result = name
@@ -428,7 +461,7 @@ predicate locallyTainted(UCODE::AstNode n) {
 
 /** Two nodes sit in the same rpcd `methods.<name>.call` body (one function node). */
 predicate sameRpcMethod(UCODE::AstNode a, UCODE::AstNode b) {
-  exists(UCODE::FunctionExpression fn | fn = rpcCallFn(_) and a.getParent*() = fn and b.getParent*() = fn)
+  exists(RpcCallFunction fn | fn = rpcCallFn(_) and a.getParent*() = fn and b.getParent*() = fn)
 }
 
 /**

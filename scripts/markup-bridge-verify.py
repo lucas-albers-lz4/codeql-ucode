@@ -54,6 +54,9 @@ def main():
                       a.db, a.qlpath, os.path.join(a.evidence, "interpolation-exec.bqrs"))
     inc = run_query(a.codeql, os.path.join(m4, "MarkupInconclusive.ql"),
                     a.db, a.qlpath, os.path.join(a.evidence, "markup-inconclusive.bqrs"))
+    # #196 gate findings 2 & 4: per-call-site render association inventory.
+    rc = run_query(a.codeql, os.path.join(m4, "MarkupRenderCalls.ql"),
+                   a.db, a.qlpath, os.path.join(a.evidence, "markup-render-calls.bqrs"))
 
     # sinks: (basename, line, via, strength)
     sinks = set()
@@ -73,11 +76,33 @@ def main():
         # Nested sanitizer chains: recursive unwrap; strength = OUTERMOST call (D2).
         ("nested.ut", 1, "render", "partial-entityencode"),        # entityencode(striptags(x))
         ("nested_rev.ut", 1, "render", "striptags-not-barrier"),   # striptags(entityencode(x))
+        # --- #194 M1a new-rule witnesses (existing rows above unchanged) ---
+        ("r1pos.ut", 1, "render", "raw"),                          # R1 extensionless install-layout path
+        ("r1child.ut", 1, "include", "raw"),                       # R1 extensionless include + shorthand join
+        ("r2pos.ut", 1, "render", "raw"),                          # R2 cross-file runtime.render dispatch
+        ("r3arrow.ut", 1, "render", "raw"),                        # method-identity form (a) arrow call:
+        ("r3assign.ut", 1, "render", "raw"),                       # method-identity form (b) methods.<name> table
+        # --- #196 gate finding 1: LIKE-wildcard escape regression ---
+        # Literal paths containing `%`/`_` resolve ONLY their literal root.
+        ("w%ld_head.ut", 1, "render", "raw"),                      # single-component literal positive
+        ("head.ut", 1, "render", "raw"),                           # multi-component install-layout positive (escaped matcher only)
+        ("r2sib.ut", 1, "render", "raw"),                          # #196 finding 6: same-callback join positive (r2sib.uc:14)
+        ("w%ld_inc.ut", 1, "include", "raw"),                      # include-side literal positive
     }
     # NEAR-MISS barrier (entityencode true, incl. nested chain behind an
     # outermost attribute-safe barrier) and NEGATIVE constant must be absent;
     # dynamic include child must be absent (inconclusive path joins nothing).
-    forbidden = {"barrier.ut", "negative.ut", "child_dyn.ut", "nested_barrier.ut"}
+    forbidden = {
+        "barrier.ut", "negative.ut", "child_dyn.ut", "nested_barrier.ut",
+        # #194 near-miss (barrier) / negative (constant) controls per new rule:
+        "r1barrier.ut", "r1neg.ut",
+        "r2barrier.ut", "r2neg.ut",
+        "r2scope.ut",  # #196 gate finding 2: cross-function scope near-miss template (no sink)
+        "r3barrier.ut", "r3neg.ut",
+        # #196 gate finding 1: near-miss siblings the UNESCAPED `%`/`_` wildcards
+        # previously false-matched. After likeEscape they resolve nothing (new negatives).
+        "wXldYhead.ut", "wXldYinc.ut",
+    }
     present_files = {s[0] for s in sinks}
 
     execs = set()
@@ -95,6 +120,12 @@ def main():
     expected_inconclusive = {
         ("inconclusive-render-path", "dynamic.uc"),
         ("inconclusive-include-path", "parent_dyn.ut"),
+        # #194: the R2 runtime mirror's loadfile(path, ...) has a dynamic formal
+        # path (faithful to runtime.uc:75) -> inconclusive render path.
+        ("inconclusive-render-path", "r2runtime.uc"),
+        # #196 gate finding 3: dynamic path ACTUAL at a real runtime.render entry
+        # site (dispatcher.uc:953/:960 shape) -> inconclusive render path.
+        ("inconclusive-render-path", "r2dyn.uc"),
     }
 
     failures = []
@@ -106,6 +137,39 @@ def main():
         failures.append(f"exec mismatch: got={sorted(execs)} exp={sorted(expected_execs)}")
     if inconclusive != expected_inconclusive:
         failures.append(f"inconclusive mismatch: got={sorted(inconclusive)} exp={sorted(expected_inconclusive)}")
+
+    # Render-call inventory: (basename, line) per admitted renderCall site.
+    render_calls = set()
+    for row in rc[1:]:
+        if row:
+            render_calls.add(basename_line(row[0]))
+    rc_files = {f for f, _ in render_calls}
+    # Finding 2: a scope bound in one function must not join a render call in a
+    # sibling function -> r2scope.uc admits NO render call.
+    if "r2scope.uc" in rc_files:
+        failures.append("method-scoping near-miss r2scope.uc produced a renderCall row "
+                        "(cross-function scope joined)")
+    # Finding 4: shape A direct call (r2dispatch.uc:7) and shape B wrapper calls
+    # (r2runtime.uc:12 render(...), :14 call(...)) each independently present, so a
+    # regression that kills wrapperCall fails even though shape A still yields the
+    # shared r2pos.ut sink.
+    shape_a = ("r2dispatch.uc", 7)
+    shape_b = {("r2runtime.uc", 12), ("r2runtime.uc", 14)}
+    if shape_a not in render_calls:
+        failures.append(f"R2 shape A (direct runtime.render) witness missing: {shape_a}")
+    missing_b = shape_b - render_calls
+    if missing_b:
+        failures.append(f"R2 shape B (wrapper) witnesses missing: {sorted(missing_b)} "
+                        "(wrapperCall regression?)")
+    # Finding 6: same-callback scope+render joins (line 14) while the sibling-
+    # callback twin (line 19) must NOT: nearest-enclosing-function, not shared
+    # ancestor. Positive first so the negative can never pass by unresolvability.
+    if ("r2sib.uc", 14) not in render_calls:
+        failures.append("finding-6 positive r2sib.uc:14 (same-callback scope join) "
+                        "missing — join machinery broken")
+    if ("r2sib.uc", 19) in render_calls:
+        failures.append("finding-6 near-miss r2sib.uc:19 produced a renderCall row "
+                        "(sibling-callback scope joined via shared-ancestor semantics)")
 
     print("=== witness table ===")
     for s in sorted(sinks):
@@ -122,7 +186,10 @@ def main():
             print(f)
         sys.exit(1)
     print("PASS: 3/3 core witnesses (positive=positive.ut, near-miss=barrier.ut+dynamic.uc, "
-          "negative=negative.ut) plus D2/D4/exec/inconclusive controls")
+          "negative=negative.ut) plus D2/D4/exec/inconclusive controls; "
+          "#194 R1/R2/method-identity 3/3 witnesses (r1pos/r2pos/r3arrow+r3assign positive, "
+          "r1/r2/r3 barrier near-miss, r1/r2/r3 neg negative) + R1 shorthand include + "
+          "r2runtime dynamic-path inconclusive")
 
 
 if __name__ == "__main__":
