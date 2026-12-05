@@ -557,20 +557,29 @@ private string markupPropertyName(UcodeMarkup::AstNode key) {
  * The markup root resolved from a markup-side include path argument (D4).
  * R1 (issue #194): include paths are extensionless too (`themes/footstrap/
  * partials/head`, `header`); the same `template_directory/P.ut` install rule as
- * `resolvedTemplateRoot` applies (runtime.uc:7/:119 at the pin). Static literals
- * only; dynamic include paths stay inconclusive (never guessed).
+ * `resolvedTemplateRoot` applies (runtime.uc:7/:119 at the pin). Calls from
+ * the installed LuCI template root resolve within that root. Dynamic include
+ * paths stay inconclusive.
  */
 predicate resolvedIncludeRoot(UcodeMarkup::AstNode pathArg, UcodeMarkup::Markup root) {
-  exists(string p | p = markupStringLiteral(pathArg) |
-    root.getLocation().getFile().getRelativePath().matches("%/" + likeEscape(p))
-    or
-    root.getLocation().getFile().getRelativePath() = p
-    or
-    root.getLocation().getFile().getBaseName() = p
-    or
-    root.getLocation().getFile().getRelativePath().matches("%/template/" + likeEscape(p) + ".ut")
-    or
-    root.getLocation().getFile().getBaseName() = p + ".ut"
+  exists(string p, string target |
+    p = markupStringLiteral(pathArg) and
+    target = root.getLocation().getFile().getRelativePath() and
+    (
+      // LuCI include forwards the literal to render_any, which appends .ut
+      // beneath the installed template root without searching theme directories.
+      pathArg.getLocation().getFile().getRelativePath().matches("usr/share/ucode/luci/template/%") and
+      target = "usr/share/ucode/luci/template/" + p + ".ut"
+      or
+      not pathArg.getLocation().getFile().getRelativePath().matches("usr/share/ucode/luci/template/%") and
+      (
+        target.matches("%/" + likeEscape(p))
+        or target = p
+        or root.getLocation().getFile().getBaseName() = p
+        or target.matches("%/template/" + likeEscape(p) + ".ut")
+        or root.getLocation().getFile().getBaseName() = p + ".ut"
+      )
+    )
   )
 }
 

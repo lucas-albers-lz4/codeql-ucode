@@ -58,6 +58,21 @@ def main():
     rc = run_query(a.codeql, os.path.join(m4, "MarkupRenderCalls.ql"),
                    a.db, a.qlpath, os.path.join(a.evidence, "markup-render-calls.bqrs"))
 
+    lookup = run_query(
+        a.codeql, os.path.join(m4, "MarkupIncludeLookupControl.ql"),
+        a.db, a.qlpath, os.path.join(a.evidence, "markup-include-lookup.bqrs"),
+    )
+    lookup_rows = sorted((basename_line(url)[1], target) for url, target in lookup[1:])
+    template_root = "usr/share/ucode/luci/template/"
+    expected_lookup = [
+        (1, template_root + "canonical-header.ut"),
+        (2, "unresolved"),
+        (3, template_root + "themes/test/canonical-header.ut"),
+        (4, "dynamic"),
+    ]
+    if lookup_rows != expected_lookup:
+        raise SystemExit(f"Markup include lookup mismatch: {lookup_rows!r}")
+
     # sinks: (basename, line, via, strength)
     sinks = set()
     for row in sink[1:]:
@@ -120,6 +135,7 @@ def main():
     expected_inconclusive = {
         ("inconclusive-render-path", "dynamic.uc"),
         ("inconclusive-include-path", "parent_dyn.ut"),
+        ("inconclusive-include-path", "include-lookup-control.ut"),
         # #194: the R2 runtime mirror's loadfile(path, ...) has a dynamic formal
         # path (faithful to runtime.uc:75) -> inconclusive render path.
         ("inconclusive-render-path", "r2runtime.uc"),
