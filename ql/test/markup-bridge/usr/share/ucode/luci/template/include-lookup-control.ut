@@ -1,0 +1,4 @@
+{% include('canonical-header') %}
+{% include('missing-header') %}
+{% include('themes/test/canonical-header') %}
+{% include(configured_header) %}
