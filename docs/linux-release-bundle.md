@@ -71,6 +71,16 @@ of objects with `path` (stage-relative POSIX path), `sha256` (member bytes),
 The runner rejects any staged file missing from the oracle, duplicate path,
 changed byte, symlink or special file before invoking CodeQL.
 
+For bundles that support bytecode exclusion, use `expect_success: false`
+for members with the Ucode bytecode marker. Their route has
+`classification: "excluded"`, `reason: "ucode_bytecode_header"`,
+`status: "excluded"`, and `inconclusive_reason: null`. The extractor
+checks the marker at the start of the file or immediately after a leading
+shebang line. The marker identifies bytes to exclude from source analysis.
+It does not validate the bytecode program. A stage containing only excluded
+members cannot produce a source database. The routing receipt identifies
+those exclusions before database finalization.
+
 After independently verifying and extracting the release archive and pinned
 CodeQL CLI, run from a fresh Linux workspace:
 
