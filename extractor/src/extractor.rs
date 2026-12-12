@@ -64,6 +64,7 @@ enum Classification {
     Plain,
     Markup,
     Uncertain,
+    Excluded,
 }
 
 impl Classification {
@@ -72,6 +73,7 @@ impl Classification {
             Self::Plain => "plain",
             Self::Markup => "markup",
             Self::Uncertain => "uncertain",
+            Self::Excluded => "excluded",
         }
     }
 }
@@ -137,8 +139,15 @@ fn classify_installed(
     let ucode_share_path = installed_path.starts_with("usr/share/ucode/");
     let extension = path.extension().and_then(|x| x.to_str()).unwrap_or("");
 
-    // rpcd's raw_mode loader is authoritative: extension and markup-like
-    // content do not change how these plugin files are parsed.
+    if has_ucode_bytecode_header(source) {
+        return Some(Route {
+            classification: Classification::Excluded,
+            reason: "ucode_bytecode_header",
+        });
+    }
+
+    // rpcd parses source plugins in raw mode regardless of extension and
+    // markup-like content.
     if rpcd_raw_mode {
         return Some(Route {
             classification: Classification::Plain,
@@ -260,6 +269,16 @@ fn package_layout_tail(
                 .map(|part| (*part).to_owned())
                 .collect()
         })
+}
+
+fn has_ucode_bytecode_header(source: &[u8]) -> bool {
+    // Ucode's source loader checks for its magic after an optional shebang.
+    let payload = if source.starts_with(b"#!") {
+        source.splitn(2, |b| *b == b'\n').nth(1).unwrap_or_default()
+    } else {
+        source
+    };
+    payload.starts_with(b"\x1bucb")
 }
 
 fn has_ucode_shebang(source: &[u8]) -> bool {
@@ -495,6 +514,7 @@ fn process_inputs(
             Classification::Plain => ("plain_route_selected", None),
             Classification::Markup => ("inconclusive", Some("markup_not_modeled")),
             Classification::Uncertain => ("inconclusive", Some("uncertain_routing")),
+            Classification::Excluded => ("excluded", None),
         };
         report.decisions.push(decision_json(
             &path_id,
@@ -533,6 +553,7 @@ fn process_inputs(
                 )?;
             }
             Classification::Uncertain => report.uncertain_count += 1,
+            Classification::Excluded => report.excluded_count += 1,
         }
     }
 
@@ -765,6 +786,7 @@ mod tests {
                 }
                 Classification::Markup => counts[1] += 1,
                 Classification::Uncertain => counts[2] += 1,
+                Classification::Excluded => panic!("unexpected exclusion for {path}"),
             }
         }
         assert_eq!(counts, [5, 3, 1]);
@@ -773,6 +795,10 @@ mod tests {
         std::fs::create_dir_all(unmatched.parent().unwrap()).unwrap();
         std::fs::write(&unmatched, b"not a ucode input\n").unwrap();
         input_paths.push(unmatched.canonicalize().unwrap());
+        let compiled = source_root.join("compiled.ut");
+        std::fs::write(&compiled, b"\x1bucb").unwrap();
+        let compiled = compiled.canonicalize().unwrap();
+        input_paths.push(compiled.clone());
         input_paths.push(plain_paths[0].clone()); // duplicate file-list entry
         let file_list = input_paths
             .iter()
@@ -795,11 +821,11 @@ mod tests {
         )
         .unwrap();
         assert!(report.is_reconciled());
-        assert_eq!(report.input_count, 11);
+        assert_eq!(report.input_count, 12);
         assert_eq!(report.plain_count, 5);
         assert_eq!(report.markup_count, 3);
         assert_eq!(report.uncertain_count, 1);
-        assert_eq!(report.excluded_count, 1);
+        assert_eq!(report.excluded_count, 2);
         assert_eq!(report.duplicate_input_count, 1);
         assert_eq!(
             report.input_count,
@@ -813,6 +839,11 @@ mod tests {
         assert!(routing_json.contains("\"markup_inconclusive_count\":3"));
         assert!(routing_json.contains("\"inconclusive_reason\":\"markup_not_modeled\""));
         assert!(routing_json.contains("\"classification\":\"excluded\""));
+        assert!(routing_json.contains(
+            "\"classification\":\"excluded\",\"reason\":\"ucode_bytecode_header\",\"status\":\"excluded\""
+        ));
+        assert!(!file_paths::path_for(&trap_root, &compiled, "trap.gz").exists());
+        assert!(!file_paths::path_for(&archive_root, &compiled, "").exists());
         assert!(routing_json.contains("\"classification\":\"duplicate\""));
         assert!(routing_json.contains("\"status\":\"plain_route_selected\""));
         assert!(!routing_json.contains("\"status\":\"analyzed\""));
@@ -837,6 +868,35 @@ mod tests {
             .unwrap();
         assert!(extras.contains("empty_location"));
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn bytecode_header_takes_precedence_over_source_routes() {
+        let excluded = Some(Route {
+            classification: Classification::Excluded,
+            reason: "ucode_bytecode_header",
+        });
+        for (path, input) in [
+            ("usr/share/ucode/template.ut", b"\x1bucb".as_slice()),
+            ("usr/share/rpcd/ucode/plugin", b"\x1bucb".as_slice()),
+            ("usr/bin/compiled", b"#!/usr/bin/ucode\r\n\x1bucb".as_slice()),
+        ] {
+            assert_eq!(
+                classify_installed(Path::new(path), input, path, false),
+                excluded
+            );
+        }
+
+        let template = "usr/share/ucode/template.ut";
+        for input in [
+            b"{{ 'text' }}".as_slice(),
+            b"\n\x1bucb".as_slice(),
+            b"\x1buc".as_slice(),
+        ] {
+            let route = classify_installed(Path::new(template), input, template, false).unwrap();
+            assert_eq!(route.classification, Classification::Markup);
+        }
+        assert!(!has_ucode_bytecode_header(b"#!/usr/bin/ucode"));
     }
 
     #[test]

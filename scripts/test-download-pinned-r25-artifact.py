@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import stat
 import tempfile
+from types import SimpleNamespace
 import unittest
 import warnings
 import zipfile
@@ -45,6 +46,27 @@ class ArtifactTests(unittest.TestCase):
         self.assertEqual(receipt["ipk_sha256"], self.expected)
         self.assertEqual(self.target.read_bytes(), self.ipk)
         self.assertFalse((self.root / "run.log").exists())
+
+    def test_handoff_selects_exact_nested_member_with_same_basename(self):
+        member = "r25-package/incoming/luci-base/luci-base.ipk"
+        path = self.make_zip([("luci-base.ipk", b"decoy", stat.S_IFREG | 0o644),
+                              (member, self.ipk, stat.S_IFREG | 0o644)])
+        with mock.patch.object(artifact, "MAX_MEMBERS", 1):
+            with self.assertRaisesRegex(ValueError, "member count"):
+                artifact.extract_ipk(path, "luci-base.ipk", self.expected, self.target)
+            receipt = artifact.extract_ipk(path, member, self.expected, self.target)
+        self.assertEqual(receipt["member_name"], member)
+        self.assertEqual(self.target.read_bytes(), self.ipk)
+
+    def test_fetch_requires_canonical_member_before_network(self):
+        args = SimpleNamespace(artifact_id=12, run_id=34, zip_sha256="a" * 64,
+                               ipk_sha256=self.expected, ipk_name="luci-base.ipk")
+        for member in ("elsewhere.ipk", "r25/../luci-base.ipk", "/r25/luci-base.ipk"):
+            with self.subTest(member=member), mock.patch.object(artifact, "gh_bytes") as read:
+                args.ipk_member = member
+                with self.assertRaisesRegex(ValueError, "canonical ZIP path"):
+                    artifact.fetch(args)
+                read.assert_not_called()
 
     def test_rejects_unsafe_and_duplicate_members_before_output(self):
         for name in ("../escape", "/absolute", "a/../escape", "a\\escape", "./run.log"):

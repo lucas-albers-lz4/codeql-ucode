@@ -20,6 +20,7 @@ import zipfile
 MAX_ZIP_BYTES = 64 * 1024 * 1024
 MAX_IPK_BYTES = 4 * 1024 * 1024
 MAX_MEMBERS = 128
+MAX_HANDOFF_MEMBERS = 1024
 MAX_MEMBER_BYTES = 64 * 1024 * 1024
 MAX_TOTAL_BYTES = 128 * 1024 * 1024
 MAX_METADATA_BYTES = 64 * 1024
@@ -115,9 +116,10 @@ def check_metadata(data: bytes, *, artifact_id: int, run_id: int, name: str,
         need(api_digest == f"sha256:{zip_sha256}", "artifact API digest differs from reviewed ZIP pin")
 
 
-def check_zip(archive: zipfile.ZipFile, ipk_name: str) -> zipfile.ZipInfo:
+def check_zip(archive: zipfile.ZipFile, ipk_member: str) -> zipfile.ZipInfo:
     members = archive.infolist()
-    need(0 < len(members) <= MAX_MEMBERS, "artifact ZIP member count exceeds budget")
+    limit = MAX_HANDOFF_MEMBERS if "/" in ipk_member else MAX_MEMBERS
+    need(0 < len(members) <= limit, "artifact ZIP member count exceeds budget")
     seen: set[str] = set()
     total = 0
     selected = []
@@ -141,17 +143,17 @@ def check_zip(archive: zipfile.ZipFile, ipk_name: str) -> zipfile.ZipInfo:
              "artifact ZIP member size exceeds budget")
         total += member.file_size
         need(total <= MAX_TOTAL_BYTES, "artifact ZIP declared size exceeds budget")
-        if name == ipk_name:
+        if name == ipk_member:
             selected.append(member)
     need(len(selected) == 1, "artifact ZIP must contain the named IPK exactly once")
     need(0 < selected[0].file_size <= MAX_IPK_BYTES, "pinned IPK exceeds byte budget")
     return selected[0]
 
 
-def extract_ipk(zip_path: Path, ipk_name: str, expected_sha256: str, target: Path) -> dict:
+def extract_ipk(zip_path: Path, ipk_member: str, expected_sha256: str, target: Path) -> dict:
     need(not target.exists() and not target.is_symlink(), "IPK output already exists")
     with zipfile.ZipFile(zip_path) as archive:
-        member = check_zip(archive, ipk_name)
+        member = check_zip(archive, ipk_member)
         h = hashlib.sha256()
         total = 0
         try:
@@ -167,7 +169,7 @@ def extract_ipk(zip_path: Path, ipk_name: str, expected_sha256: str, target: Pat
         except Exception:
             target.unlink(missing_ok=True)
             raise
-    return {"ipk_sha256": h.hexdigest(), "ipk_bytes": total, "member_name": ipk_name}
+    return {"ipk_sha256": h.hexdigest(), "ipk_bytes": total, "member_name": ipk_member}
 
 
 def fetch(args: argparse.Namespace) -> dict:
@@ -177,6 +179,13 @@ def fetch(args: argparse.Namespace) -> dict:
          "invalid artifact identity or digest pin")
     need(PurePosixPath(args.ipk_name).name == args.ipk_name and args.ipk_name.endswith(".ipk"),
          "IPK name must be a simple .ipk filename")
+    ipk_member = args.ipk_member if args.ipk_member is not None else args.ipk_name
+    member_path = PurePosixPath(ipk_member)
+    need(not member_path.is_absolute() and member_path.as_posix() == ipk_member and
+         member_path.name == args.ipk_name and
+         all(part not in {"", ".", ".."} for part in ipk_member.split("/")) and
+         "\\" not in ipk_member and "\x00" not in ipk_member,
+         "IPK member must be a canonical ZIP path ending in the pinned filename")
     output = args.output.absolute()
     need(not output.exists() and not output.is_symlink(), "artifact output already exists")
     need(output.parent.is_dir() and not output.parent.is_symlink(), "artifact parent is not a real directory")
@@ -194,7 +203,7 @@ def fetch(args: argparse.Namespace) -> dict:
          "downloaded artifact ZIP differs from reviewed SHA-256 pin")
     download_seconds = round(time.monotonic() - started, 3)
     started = time.monotonic()
-    ipk = extract_ipk(zip_path, args.ipk_name, args.ipk_sha256, output / args.ipk_name)
+    ipk = extract_ipk(zip_path, ipk_member, args.ipk_sha256, output / args.ipk_name)
     extraction_seconds = round(time.monotonic() - started, 3)
     return {"schema": "r25-pinned-artifact-v1", "repository": REPO,
             "run_id": args.run_id, "artifact_id": args.artifact_id,
@@ -211,6 +220,7 @@ def main() -> int:
     parser.add_argument("--artifact-name", required=True)
     parser.add_argument("--zip-sha256", required=True)
     parser.add_argument("--ipk-name", required=True)
+    parser.add_argument("--ipk-member", help="Exact path inside a retained handoff ZIP")
     parser.add_argument("--ipk-sha256", required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
