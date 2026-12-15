@@ -1,10 +1,13 @@
 # Draft direct RPC producer release gate
 
-This additive workflow prepares a Linux R2 check for the default
-`ucode/m4/direct-rpc-shell-word` rule. It is limited to pinned source bytes:
-OpenVPN's historical parent and fix plus LuCI's current `swconfig` methods.
+This workflow prepares a Linux R2 check for the default
+`ucode/m4/direct-rpc-shell-word` rule. Its pinned source cases include
+OpenVPN's historical parent and fix and LuCI's current `swconfig` methods.
 A separate explicit query run exercises the historical Tailscale testing rule;
 that result is not part of the default suite.
+
+The R2.5 package step qualifies the candidate bundle on the verified member
+bytes of two native OpenWrt 25.12.6 APKs. [Native APK gate](r25-native-apk-gate.md)
 
 The workflow runs on manual dispatch and pull requests that touch the producer,
 query, suite, grammar, or this gate. It is a draft gate. A passing R2 run does
@@ -69,7 +72,6 @@ outputs needed to review the R2 result.
 The source-pinned Linux gate passed in
 [run 45435176723](https://github.com/lucas-albers-lz4/codeql-ucode/actions/runs/45435176723)
 on the PR's synthetic merge commit. That run verifies a CI candidate bundle;
-it does not publish or test an immutable release asset.
-It does not build an OpenWrt image/IPK, inspect package-installed bytes, or
-run the downstream consumer. The pinned LuCI `swconfig` zero-result is a
-bounded query observation, not a security-negative or safety conclusion.
+it predates the APK gate and the versioned release. The current package
+step covers the declared stage members. Downstream R3 acceptance is a
+separate run, and the pinned LuCI `swconfig` result applies to that source case.

@@ -116,27 +116,18 @@ manifest digest; the consuming lock must pin that digest independently. A
 versioned release and clean Linux package tests are still required before
 the candidate becomes a supported interface.
 
-The producer's R2.5 CI gate uses actual `luci-base` and Ucode-enabled
-`wifi-scripts` IPKs originally built by `codeql-openwrt` runs 45513606386
-and 45548269425. R3 handoff run 47684514548 retains exact copies under
-artifact ID 16002701505. The pinned IPK SHA-256 values are
-`1a2188f5206ce61c993fdcc451781a06994ae2175b489eef56595858ef22b363`
-and `20f2e18297a10e2c2fc0f3457dee52e5ee2db01a8d17d52ba44dffaf79ba833a`.
-The source-first oracle files under `tests/fixtures/r25-installed-stage/`
-identify 18 and 17 selected members respectively, alongside all other regular
-members as explicit exclusions. The first includes two
-extensionless files and eight markup routes that remain inconclusive; the
-second includes Ucode-shebang `mac80211.sh` and extensionless `iwinfo`.
-`scripts/stage-installed-ipk.py` compares actual IPK member bytes and the
-independently fixed oracle before staging. This handoff artifact expires on
-March 6, 2027. The producer gate fetches it by numeric ID into run-owned
-directories. It caps the live response, checks the reviewed ZIP SHA-256,
-and validates every ZIP member's path, type, uniqueness and declared size.
-For each IPK it selects the exact member path, writes the named output
-exclusively, and checks the independent IPK digest. Only the two selected
-IPK members are expanded. The gate removes the GitHub read token before
-staging and CodeQL execution. The artifact receipts retain the IDs, member
-paths, ZIP and IPK digests and byte counts.
+The producer's R2.5 gate qualifies the candidate bundle on the native
+`luci-base` and `wifi-scripts` APKs from OpenWrt 25.12.6. It reads the exact
+archives, signed indexes and oracles from a pinned consumer commit, verifies
+them and stages the approved member bytes. The gate reports 18 expected
+LuCI extraction successes, including eight markup-inconclusive routes,
+and 17 expected Wi-Fi extraction successes. The package subprocesses use a
+credential-free environment. [Native APK gate and receipts](r25-native-apk-gate.md)
+
+The earlier forced-IPK fixtures and their `tests/fixtures/r25-installed-stage/`
+oracles remain historical evidence from consumer runs 45513606386 and
+45548269425, with retained copies in R3 run 47684514548. The offline IPK
+helper tests remain available for those original inputs.
 
 The producer R2 CI job can upload the resulting archive as a short-lived
 candidate beside its R2 receipt. Passing that job validates bundle creation
@@ -146,9 +137,8 @@ release publication and R3 consumer acceptance remain separate gates.
 ## Versioned publication
 
 The `publish-linux-release.yml` tag workflow rebuilds and reruns the R2 and
-R2.5 gates
-from the tagged commit in a read-only job. It requires a clean checkout, a
-version-shaped tag that resolves to the event SHA, and a commit reachable
+R2.5 gates from the tagged commit in a read-only job. It requires a clean
+checkout, a version-shaped tag that resolves to the event SHA, and a commit reachable
 from `origin/main`. A separate publication job verifies the transferred
 archive, manifest, commit and tag pins without a write token, then rechecks
 the remote tag and main ancestry before refusing an existing release or
