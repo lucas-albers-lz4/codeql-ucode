@@ -115,18 +115,24 @@ class PilotTests(unittest.TestCase):
         self.inventory = (self.root / 'scripts/ci-smoke-inventory.txt').read_text().splitlines()
         for name in self.inventory:
             path = self.root / name
-            if path.suffix == '.py':
+            if name == 'scripts/m3-smoke.sh':
+                path.write_text('printf "%s\\n" "$(basename "$0")" >> "$LOG"\n'
+                                '[[ -e extractor-ready ]] || bash scripts/create-extractor-pack.sh\n'
+                                '[[ "${FAIL:-}" != "$(basename "$0")" ]] || exit 17\n')
+            elif path.suffix == '.py':
                 path.write_text('import os, sys\nopen(os.environ["LOG"], "a").write(os.path.basename(__file__) + "\\n")\nsys.exit(17 if os.environ.get("FAIL") == os.path.basename(__file__) else 0)\n')
             else:
                 path.write_text('printf "%s\\n" "$(basename "$0")" >> "$LOG"\n[[ "${FAIL:-}" != "$(basename "$0")" ]] || exit 17\n')
         (self.root / 'scripts/ql-smoke-pack-install.sh').write_text('install_smoke_packs() { :; }\n')
-        (self.root / 'scripts/create-extractor-pack.sh').write_text('printf "build\\n" >> "$LOG"\n')
+        (self.root / 'scripts/create-extractor-pack.sh').write_text(
+            'printf "build\\n" >> "$LOG"\ntouch extractor-ready\n')
         (self.root / 'codeql').write_text('#!/bin/sh\nexit 0\n')
         (self.root / 'codeql').chmod(0o755)
         self.log = self.root / 'log'
         self.env = dict(os.environ, PATH=f'{self.root}:{os.environ["PATH"]}', LOG=str(self.log))
 
     def run_shard(self, shard, **env):
+        (self.root / 'extractor-ready').unlink(missing_ok=True)
         command = ['bash', 'scripts/ci-ql-smoke.sh']
         if shard is not None:
             command.append(shard)
@@ -160,21 +166,23 @@ class PilotTests(unittest.TestCase):
         expected = ['m3-smoke.sh', 'markup-ast-smoke.py', 'markup-cfg-smoke.py',
                     'markup-creation-smoke.py', 'markup-association-smoke.py', 'm4-smoke.sh']
         expected += sorted(Path(x).name for x in self.inventory if x.startswith('scripts/m4-') and x not in ('scripts/m4-uci-commit-model-smoke.sh', 'scripts/m4-smoke.sh'))
+        expected.insert(1, 'build')
         self.assertEqual(other, expected)
-        self.assertEqual(set(other + uci[1:]), {Path(x).name for x in self.inventory})
+        other_wrappers = [name for name in other if name != 'build']
+        self.assertEqual(set(other_wrappers + uci[1:]), {Path(x).name for x in self.inventory})
 
         self.log.unlink()
         result = self.run_shard('other-a')
         self.assertEqual(result.returncode, 0, result.stderr)
         other_a = self.log.read_text().splitlines()
-        self.assertEqual(other_a, ['build'] + OTHER_A)
+        self.assertEqual(other_a, ['m3-smoke.sh', 'build'] + OTHER_A[1:])
 
         self.log.unlink()
         result = self.run_shard('other-b')
         self.assertEqual(result.returncode, 0, result.stderr)
         other_b = self.log.read_text().splitlines()
         self.assertEqual(other_b, ['build'] + OTHER_B)
-        self.assertEqual(set(other_a[1:] + other_b[1:]), set(other))
+        self.assertEqual(set(other_a[:1] + other_a[2:] + other_b[1:]), set(other_wrappers))
 
         self.log.unlink()
         result = self.run_shard(None)
@@ -186,6 +194,7 @@ class PilotTests(unittest.TestCase):
         expected_serial += sorted(Path(x).name for x in self.inventory
                                   if x.startswith('scripts/m4-') and
                                   x != 'scripts/m4-smoke.sh')
+        expected_serial.insert(1, 'build')
         self.assertEqual(serial, expected_serial)
 
     def test_new_missing_and_duplicate_inventory_fail_before_execution(self):
@@ -223,11 +232,40 @@ class PilotTests(unittest.TestCase):
             with self.subTest(mutation=mutation):
                 self.assertNotEqual(source, original)
                 script.write_text(source)
+                for shard in ('other-a', 'other-b'):
+                    with self.subTest(shard=shard):
+                        self.log.unlink(missing_ok=True)
+                        result = self.run_shard(shard)
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertFalse(self.log.exists())
+
+        script.write_text(original)
+
+        # Legacy entrypoints remain dynamic when a classified wrapper is
+        # added to the inventory before the new partition lists are updated.
+        manifest = self.root / 'scripts/ci-smoke-inventory.txt'
+        before = manifest.read_text()
+        extra = 'scripts/m4-new-smoke.sh'
+        (self.root / extra).write_text(
+            'printf "%s\\n" "$(basename "$0")" >> "$LOG"\n'
+            '[[ "${FAIL:-}" != "$(basename "$0")" ]] || exit 17\n')
+        manifest.write_text(before + extra + '\n')
+        for shard in ('other-a', 'other-b'):
+            with self.subTest(new_cohort=shard):
                 self.log.unlink(missing_ok=True)
-                result = self.run_shard('other-a')
+                result = self.run_shard(shard)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertFalse(self.log.exists())
-        script.write_text(original)
+        for shard in ('uci', 'other'):
+            with self.subTest(legacy_shard=shard):
+                self.log.unlink(missing_ok=True)
+                result = self.run_shard(shard)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(self.log.exists())
+                if shard == 'other':
+                    self.assertIn('m4-new-smoke.sh', self.log.read_text().splitlines())
+        manifest.write_text(before)
+        (self.root / extra).unlink()
 
     def test_unclassified_markup_and_uci_preflight_fail_closed(self):
         extra = self.root / 'scripts/markup-new-smoke.py'

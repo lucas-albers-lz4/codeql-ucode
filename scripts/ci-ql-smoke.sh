@@ -155,12 +155,12 @@ if [[ "$shard" != serial ]]; then
         esac
     done
     # Compare the complete discovered wrapper inventory against the reviewed list.
-    # Both shards perform this check before executing any smoke.
+    # Every hosted shard checks the complete inventory before any smoke.
     actual=$(mktemp)
     expected=$(mktemp)
-    assigned=$(mktemp)
-    expected_other=$(mktemp)
-    trap 'rm -f "$actual" "$expected" "$assigned" "$expected_other"' EXIT
+    assigned=''
+    expected_other=''
+    trap 'rm -f "$actual" "$expected"; [[ -z "${assigned:-}" ]] || rm -f "$assigned"; [[ -z "${expected_other:-}" ]] || rm -f "$expected_other"' EXIT
     { for s in scripts/m3-smoke.sh scripts/markup-ast-smoke.py scripts/markup-cfg-smoke.py scripts/markup-creation-smoke.py scripts/markup-association-smoke.py scripts/m4-smoke.sh scripts/m4-*-smoke.sh; do [[ ! -f "$s" ]] || printf '%s\n' "$s"; done
     } | LC_ALL=C sort > "$actual"
     LC_ALL=C sort scripts/ci-smoke-inventory.txt > "$expected"
@@ -169,21 +169,25 @@ if [[ "$shard" != serial ]]; then
         exit 1
     fi
 
-    for s in "${other_a_scripts[@]}" "${other_b_scripts[@]}"; do
-        if [[ ! -f "$s" ]]; then
-            echo "assigned smoke wrapper is missing: $s" >&2
+    if [[ "$shard" == other-a || "$shard" == other-b ]]; then
+        assigned=$(mktemp)
+        expected_other=$(mktemp)
+        for s in "${other_a_scripts[@]}" "${other_b_scripts[@]}"; do
+            if [[ ! -f "$s" ]]; then
+                echo "assigned smoke wrapper is missing: $s" >&2
+                exit 1
+            fi
+            if ! grep -Fxq "$s" "$expected"; then
+                echo "unclassified smoke assignment: $s" >&2
+                exit 1
+            fi
+        done
+        printf '%s\n' "${other_a_scripts[@]}" "${other_b_scripts[@]}" | LC_ALL=C sort > "$assigned"
+        LC_ALL=C grep -Fxv "$uci_script" "$expected" | LC_ALL=C sort > "$expected_other"
+        if ! diff -u "$expected_other" "$assigned"; then
+            echo "smoke partitions must assign every non-UCI wrapper exactly once" >&2
             exit 1
         fi
-        if ! grep -Fxq "$s" "$expected"; then
-            echo "unclassified smoke assignment: $s" >&2
-            exit 1
-        fi
-    done
-    printf '%s\n' "${other_a_scripts[@]}" "${other_b_scripts[@]}" | LC_ALL=C sort > "$assigned"
-    LC_ALL=C grep -Fxv "$uci_script" "$expected" | LC_ALL=C sort > "$expected_other"
-    if ! diff -u "$expected_other" "$assigned"; then
-        echo "smoke partitions must assign every non-UCI wrapper exactly once" >&2
-        exit 1
     fi
 fi
 
@@ -203,8 +207,10 @@ if [[ "$shard" == uci ]]; then
 fi
 
 if [[ "$shard" == other-a || "$shard" == other-b ]]; then
-    # Every hosted cohort owns its extractor build and locked QL pack readiness.
-    run_timed shard_extractor_pack_build bash scripts/create-extractor-pack.sh
+    # M3 builds the extractor for other-a; other-b has no initial builder.
+    if [[ "$shard" == other-b ]]; then
+        run_timed shard_extractor_pack_build bash scripts/create-extractor-pack.sh
+    fi
     if [[ "$shard" == other-a ]]; then
         cohort_scripts=("${other_a_scripts[@]}")
     else
