@@ -54,10 +54,88 @@ check_codeql_cli() {
 
 # Shards are selected by the hosted workflow. The serial entrypoint remains dynamic.
 shard="${1:-serial}"
-if [[ $# -gt 1 || ( "$shard" != serial && "$shard" != uci && "$shard" != other ) ]]; then
-    echo "usage: $0 [serial|uci|other]" >&2
+if [[ $# -gt 1 || ( "$shard" != serial && "$shard" != uci && "$shard" != other &&
+                    "$shard" != other-a && "$shard" != other-b ) ]]; then
+    echo "usage: $0 [serial|uci|other|other-a|other-b]" >&2
     exit 2
 fi
+
+# Measured split of the 68 non-UCI wrappers. Keep the measured order: the
+# second group creates the M3 database before its two reuse consumers.
+other_a_scripts=(
+    scripts/m3-smoke.sh
+    scripts/markup-ast-smoke.py
+    scripts/markup-cfg-smoke.py
+    scripts/markup-creation-smoke.py
+    scripts/markup-association-smoke.py
+    scripts/m4-backend-declarations-smoke.sh
+    scripts/m4-open-read-model-smoke.sh
+    scripts/m4-template-call-arguments-smoke.sh
+    scripts/m4-rename-model-smoke.sh
+    scripts/m4-receiver-provenance-smoke.sh
+    scripts/m4-fs-binding-smoke.sh
+    scripts/m4-viable-source-callable-smoke.sh
+    scripts/m4-imported-fs-readlink-smoke.sh
+    scripts/m4-ssa-smoke.sh
+    scripts/m4-encode-content-smoke.sh
+    scripts/m4-simple-call-jump-smoke.sh
+    scripts/m4-parameter-node-smoke.sh
+    scripts/m4-single-return-system-shape-smoke.sh
+    scripts/m4-stat-model-smoke.sh
+    scripts/m4-namespace-stat-smoke.sh
+    scripts/m4-staged-routing-smoke.sh
+    scripts/m4-rpc-ownership-smoke.sh
+    scripts/m4-call-get-argument-smoke.sh
+    scripts/m4-arrow-cfgscope-smoke.sh
+    scripts/m4-formal-variables-smoke.sh
+    scripts/m4-quote-smoke.sh
+    scripts/m4-request-args-scope-smoke.sh
+    scripts/m4-models-callee-smoke.sh
+    scripts/m4-init-action-guard-smoke.sh
+    scripts/m4-receiver-alias-smoke.sh
+    scripts/m4-uci-helper-observation-smoke.sh
+    scripts/m4-getblock-effect-table-smoke.sh
+    scripts/m4-variable-order-controls-smoke.sh
+    scripts/m4-setblockdetect-effect-table-smoke.sh
+    scripts/m4-smoke.sh
+    scripts/m4-flow-summary-smoke.sh
+)
+other_b_scripts=(
+    scripts/m4-setlocaltime-construction-smoke.sh
+    scripts/m4-models-local-helper-smoke.sh
+    scripts/m4-models-fs-popen-smoke.sh
+    scripts/m4-open-wx-model-smoke.sh
+    scripts/m4-mkdir-model-smoke.sh
+    scripts/m4-store-read-smoke.sh
+    scripts/m4-wol-query-local-smoke.sh
+    scripts/m4-block-device-smoke.sh
+    scripts/m4-get-a-call-smoke.sh
+    scripts/m4-receiver-direct-copy-smoke.sh
+    scripts/m4-content-encoding-smoke.sh
+    scripts/m4-identity-arrow-smoke.sh
+    scripts/m4-jump-local-smoke.sh
+    scripts/m4-return-out-smoke.sh
+    scripts/m4-luci-sys-status-exec-smoke.sh
+    scripts/m4-value-flow-smoke.sh
+    scripts/m4-markup-bridge-smoke.sh
+    scripts/m4-switch-scope-smoke.sh
+    scripts/m4-parameter-position-smoke.sh
+    scripts/m4-switch-break-smoke.sh
+    scripts/m4-rest-value-smoke.sh
+    scripts/m4-variable-order-smoke.sh
+    scripts/m4-system-lexical-smoke.sh
+    scripts/m4-sys-smoke.sh
+    scripts/m4-call-get-identifier-smoke.sh
+    scripts/m4-cfg-smoke.sh
+    scripts/m4-analysis-kind-inventory-smoke.sh
+    scripts/m4-system-rpc-smoke.sh
+    scripts/m4-dispatcher-formvalue-smoke.sh
+    scripts/m4-ubus-call-smoke.sh
+    scripts/m4-fixed-helpers-smoke.sh
+    scripts/m4-imported-callee-smoke.sh
+)
+uci_script=scripts/m4-uci-commit-model-smoke.sh
+
 if [[ "$shard" != serial ]]; then
     if [[ -n "${UCI_COMMIT_PREFLIGHT_ONLY:-}" ]]; then
         echo "UCI_COMMIT_PREFLIGHT_ONLY is forbidden in shards" >&2
@@ -80,12 +158,31 @@ if [[ "$shard" != serial ]]; then
     # Both shards perform this check before executing any smoke.
     actual=$(mktemp)
     expected=$(mktemp)
-    trap 'rm -f "$actual" "$expected"' EXIT
+    assigned=$(mktemp)
+    expected_other=$(mktemp)
+    trap 'rm -f "$actual" "$expected" "$assigned" "$expected_other"' EXIT
     { for s in scripts/m3-smoke.sh scripts/markup-ast-smoke.py scripts/markup-cfg-smoke.py scripts/markup-creation-smoke.py scripts/markup-association-smoke.py scripts/m4-smoke.sh scripts/m4-*-smoke.sh; do [[ ! -f "$s" ]] || printf '%s\n' "$s"; done
     } | LC_ALL=C sort > "$actual"
     LC_ALL=C sort scripts/ci-smoke-inventory.txt > "$expected"
     if ! diff -u "$expected" "$actual"; then
         echo "smoke inventory changed; classify every wrapper before running shards" >&2
+        exit 1
+    fi
+
+    for s in "${other_a_scripts[@]}" "${other_b_scripts[@]}"; do
+        if [[ ! -f "$s" ]]; then
+            echo "assigned smoke wrapper is missing: $s" >&2
+            exit 1
+        fi
+        if ! grep -Fxq "$s" "$expected"; then
+            echo "unclassified smoke assignment: $s" >&2
+            exit 1
+        fi
+    done
+    printf '%s\n' "${other_a_scripts[@]}" "${other_b_scripts[@]}" | LC_ALL=C sort > "$assigned"
+    LC_ALL=C grep -Fxv "$uci_script" "$expected" | LC_ALL=C sort > "$expected_other"
+    if ! diff -u "$expected_other" "$assigned"; then
+        echo "smoke partitions must assign every non-UCI wrapper exactly once" >&2
         exit 1
     fi
 fi
@@ -102,6 +199,28 @@ if [[ "$shard" == uci ]]; then
     # The UCI wrapper expects a previously built extractor, normally supplied by M3.
     run_timed shard_extractor_pack_build bash scripts/create-extractor-pack.sh
     run_timed m4-uci-commit-model-smoke.sh bash scripts/m4-uci-commit-model-smoke.sh
+    exit 0
+fi
+
+if [[ "$shard" == other-a || "$shard" == other-b ]]; then
+    # Every hosted cohort owns its extractor build and locked QL pack readiness.
+    run_timed shard_extractor_pack_build bash scripts/create-extractor-pack.sh
+    if [[ "$shard" == other-a ]]; then
+        cohort_scripts=("${other_a_scripts[@]}")
+    else
+        cohort_scripts=("${other_b_scripts[@]}")
+    fi
+    for s in "${cohort_scripts[@]}"; do
+        case "$s" in
+            scripts/m3-smoke.sh) run_timed m3_smoke bash "$s" ;;
+            scripts/markup-ast-smoke.py) run_timed markup_ast_smoke python3 "$s" ;;
+            scripts/markup-cfg-smoke.py) run_timed markup_cfg_smoke python3 "$s" ;;
+            scripts/markup-creation-smoke.py) run_timed markup_creation_smoke python3 "$s" ;;
+            scripts/markup-association-smoke.py) run_timed markup_association_smoke python3 "$s" ;;
+            *.py) run_timed "$(basename "$s")" python3 "$s" ;;
+            *) run_timed "$(basename "$s")" bash "$s" ;;
+        esac
+    done
     exit 0
 fi
 
