@@ -281,7 +281,6 @@ def run_producer(package_id: str, apk_env: dict[str, str], root: Path, bundle: P
                  codeql: Path, codeql_archive: Path, commands: list[dict]) -> dict:
     short = "luci" if package_id == "luci-base" else "wifi"
     output = root / f"run-{short}"
-    output.mkdir(mode=0o700)
     fixture = root / "data" / FIXTURE_ROOT / package_id
     manifest_sha = file_sha256(bundle / "bundle-manifest.json", 4 * 1024 * 1024)
     command(f"{package_id}-producer", [sys.executable, "-B", bundle / "runner/run-installed-stage.py",
@@ -365,8 +364,9 @@ def qualify(apk: Path, apk_source: Path, run_dir: Path, bundle: Path,
         for package_id in PACKAGE_IDS:
             short = "luci" if package_id == "luci-base" else "wifi"
             run_receipt = json.loads((root / f"run-{short}/receipt.json").read_bytes())
-            stage = {"schema": "ucode-native-apk-stage-v1", "consumer_commit": CONSUMER_COMMIT,
-                     **package_receipts[package_id], **run_receipt}
+            stage = {"schema": "ucode-native-apk-stage-v1",
+                     "consumer_commit": CONSUMER_COMMIT, "package": package_id,
+                     "source": package_receipts[package_id], "runner": run_receipt}
             write_new(root / f"stage-{short}-receipt.json",
                       (json.dumps(stage, indent=2, sort_keys=True) + "\n").encode())
         result = {"schema": "ucode-native-apk-result-v1", "run_id": run_id,
