@@ -30,6 +30,10 @@ on:
       - 'scripts/test-download-pinned-r25-artifact.py'
       - 'scripts/test-stage-installed-ipk.py'
       - 'scripts/r25-package-gate.sh'
+      - 'scripts/r25_native_apk_gate.py'
+      - 'scripts/test_r25_native_apk_gate.py'
+      - 'scripts/build-pinned-apk-tools.sh'
+      - 'docs/r25-native-apk-gate.md'
       - 'tests/fixtures/r25-installed-stage/**'
       - 'runner/**'
 
@@ -51,6 +55,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
 
       - name: Test Linux bundle archiver and verifier
         run: python3 scripts/test-package-linux-release.py
@@ -63,6 +69,9 @@ jobs:
 
       - name: Test pinned artifact ZIP boundary
         run: python3 scripts/test-download-pinned-r25-artifact.py
+
+      - name: Test native APK admission controls
+        run: python3 -B -m unittest scripts.test_r25_native_apk_gate
 
       - name: Test candidate opt-in and extraction identities
         run: python3 -m unittest discover -s tests -p test_nested_rpc_candidate_gate.py
@@ -122,10 +131,15 @@ jobs:
           export TMPDIR="$DIRECT_RPC_BOOTSTRAP_TMP"
           python3 scripts/direct-rpc-release-gate.py --nested-rpc-candidate
 
-      - name: Run installed-stage package gate on pinned actual IPKs
+      - name: Build pinned apk-tools 3.0.5 verifier
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          /usr/bin/time -v -o "$DIRECT_RPC_TOOLS_DIR/apk-tools-build.time" \
+            bash scripts/build-pinned-apk-tools.sh
+
+      - name: Run installed-stage package gate on authenticated native APKs
+        shell: bash
         run: |
           set -euo pipefail
           bash scripts/r25-package-gate.sh
@@ -145,9 +159,15 @@ jobs:
             ${{ runner.temp }}/direct-rpc-release-${{ github.run_id }}-${{ github.run_attempt }}/out/**
             ${{ runner.temp }}/direct-rpc-release-${{ github.run_id }}-${{ github.run_attempt }}/r25/stage-*-receipt.json
             ${{ runner.temp }}/direct-rpc-release-${{ github.run_id }}-${{ github.run_attempt }}/r25/*-artifact-receipt.json
+            ${{ runner.temp }}/direct-rpc-release-${{ github.run_id }}-${{ github.run_attempt }}/r25/preflight.json
+            ${{ runner.temp }}/direct-rpc-release-${{ github.run_id }}-${{ github.run_attempt }}/r25/result.json
+            ${{ runner.temp }}/direct-rpc-release-${{ github.run_id }}-${{ github.run_attempt }}/r25/commands.json
+            ${{ runner.temp }}/direct-rpc-release-${{ github.run_id }}-${{ github.run_attempt }}/r25/commands/*.stderr
+            ${{ runner.temp }}/direct-rpc-release-${{ github.run_id }}-${{ github.run_attempt }}/r25/commands/*.time
             ${{ runner.temp }}/direct-rpc-release-${{ github.run_id }}-${{ github.run_attempt }}/r25/run-*/receipt.json
             ${{ runner.temp }}/direct-rpc-release-${{ github.run_id }}-${{ github.run_attempt }}/r25/run-*/commands.json
             ${{ runner.temp }}/direct-rpc-release-${{ github.run_id }}-${{ github.run_attempt }}/r25/run-*/output/**
             ${{ runner.temp }}/direct-rpc-tools-${{ github.run_id }}-${{ github.run_attempt }}/rustup-install.time
             ${{ runner.temp }}/direct-rpc-tools-${{ github.run_id }}-${{ github.run_attempt }}/codeql-download.time
             ${{ runner.temp }}/direct-rpc-tools-${{ github.run_id }}-${{ github.run_attempt }}/codeql-unzip.time
+            ${{ runner.temp }}/direct-rpc-tools-${{ github.run_id }}-${{ github.run_attempt }}/apk-tools-build.time

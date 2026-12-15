@@ -57,6 +57,9 @@ jobs:
       - name: Test pinned artifact ZIP boundary
         run: python3 scripts/test-download-pinned-r25-artifact.py
 
+      - name: Test native APK admission controls
+        run: python3 -B -m unittest scripts.test_r25_native_apk_gate
+
       - name: Define run-owned paths
         shell: bash
         run: |
@@ -112,10 +115,15 @@ jobs:
           export TMPDIR="$DIRECT_RPC_BOOTSTRAP_TMP"
           python3 scripts/direct-rpc-release-gate.py
 
-      - name: Run installed-stage package gate on pinned actual IPKs
+      - name: Build pinned apk-tools 3.0.5 verifier
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          /usr/bin/time -v -o "$DIRECT_RPC_TOOLS_DIR/apk-tools-build.time" \
+            bash scripts/build-pinned-apk-tools.sh
+
+      - name: Run installed-stage package gate on authenticated native APKs
+        shell: bash
         run: |
           set -euo pipefail
           bash scripts/r25-package-gate.sh
@@ -159,8 +167,11 @@ jobs:
           cp "$DIRECT_RPC_RUN_DIR/r25/stage-wifi-receipt.json" "$payload/r25-stage-wifi.json"
           cp "$DIRECT_RPC_RUN_DIR/r25/luci-artifact-receipt.json" "$payload/r25-artifact-luci.json"
           cp "$DIRECT_RPC_RUN_DIR/r25/wifi-artifact-receipt.json" "$payload/r25-artifact-wifi.json"
+          cp "$DIRECT_RPC_RUN_DIR/r25/preflight.json" "$payload/r25-native-apk-preflight.json"
+          cp "$DIRECT_RPC_RUN_DIR/r25/result.json" "$payload/r25-native-apk-result.json"
           cp "$DIRECT_RPC_RUN_DIR/r25/run-luci/receipt.json" "$payload/r25-run-luci.json"
           cp "$DIRECT_RPC_RUN_DIR/r25/run-wifi/receipt.json" "$payload/r25-run-wifi.json"
+          cp "$DIRECT_RPC_TOOLS_DIR/apk-tools-build.time" "$payload/apk-tools-build.time"
 
       - name: Transfer verified release payload
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
