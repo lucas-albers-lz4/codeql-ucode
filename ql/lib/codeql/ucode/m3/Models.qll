@@ -121,6 +121,19 @@ class SourceDeclaredFsRenameCall extends NamedCall {
   UCODE::AstNode getDestinationArgument() { result = this.getArgument(1) }
 }
 
+/** Direct source-declared `fs.writefile(path, data)` with two non-spread expressions. */
+class SourceDeclaredFsWritefileCall extends NamedCall {
+  SourceDeclaredFsWritefileCall() {
+    sourceDeclaredFsCall(this, "writefile") and
+    this.getArgument(0) instanceof UCODE::Expression and
+    this.getArgument(1) instanceof UCODE::Expression and
+    not exists(int i | i != 0 and i != 1 and exists(this.getArgument(i)))
+  }
+
+  /** The raw first argument node. */
+  UCODE::AstNode getPathArgument() { result = this.getArgument(0) }
+}
+
 /**
  * Direct, unaliased source-declared `mkdir(path[, mode])` with one or two
  * non-spread expression arguments. This is source attribution, not runtime

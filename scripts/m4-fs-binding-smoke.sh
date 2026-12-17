@@ -26,7 +26,7 @@ codeql database init "$DB" --language=ucode --search-path="$PACK" --source-root=
 codeql database index-files --language=ucode --include='**/*.uc' --include='**/rpcd/ucode/luci' --working-dir="$SRC" "$DB"
 cp "$DB/trap/ucode/routing.json" "$DB/routing.json"
 codeql database finalize "$DB"
-for entry in "diagnostics/SuccessfullyExtractedFiles.ql extracted csv" "diagnostics/ExtractionErrors.ql errors json" "m4/FsBindingTargetsTest.ql targets json"; do
+for entry in "diagnostics/SuccessfullyExtractedFiles.ql extracted csv" "diagnostics/ExtractionErrors.ql errors json" "m4/FsBindingTargetsTest.ql targets json" "testing/issue155-writefile/WritefileSourceCalls.ql writefile json"; do
   read -r query output format <<< "$entry"
   codeql query run "$ROOT/ql/src/$query" --database="$DB" --search-path="$PACK:$ROOT/ql/lib:$ROOT/ql/src" --output="$DB/$output.bqrs"
   if [[ "$format" == json ]]; then

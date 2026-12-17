@@ -109,7 +109,10 @@
     "same_line.uc": "301a0c72d2cad3d4944babe342ea61d5e49b0228b660bc9b1539c94a8f392432",
     "same_line_before.uc": "2b6f835e25151e9420e459aeae08166275b0ad7a717595d65671480e4302ea8b",
     "usr/share/rpcd/ucode/luci": "6f9d972958d9cfb8a7ba421f38f0a5b03718ffeb0e30d460b64c9faf725fc54e",
-    "usr/share/ucode/luci/sys.uc": "0380fba5d843a8950bab0ef70982cb40ab8f475e8d267c873e4199a736b55656"
+    "usr/share/ucode/luci/sys.uc": "0380fba5d843a8950bab0ef70982cb40ab8f475e8d267c873e4199a736b55656",
+    "writefile__direct.uc": "6b05ff5cd69f597c2fe327efd296889fa8632fe1f1583f72f8eb4a5c0af75e38",
+    "writefile__shadow.uc": "b31affbfc9414b2a5af24c4026507ceda0b0cf3ea65e870915572192b16a1f5a",
+    "writefile__wrong_import.uc": "40abf88ef15241dcbbec4d8544b1b24b5125697bccf2118065c64bab84bfc57b"
   },
   "calls": [
     [
@@ -5358,6 +5361,51 @@
       51,
       "Identifier",
       "basename"
+    ],
+    [
+      "writefile__direct.uc",
+      2,
+      1,
+      2,
+      33,
+      "Identifier",
+      "writefile"
+    ],
+    [
+      "writefile__direct.uc",
+      3,
+      1,
+      3,
+      25,
+      "Identifier",
+      "writefile"
+    ],
+    [
+      "writefile__direct.uc",
+      4,
+      1,
+      4,
+      36,
+      "Identifier",
+      "writefile"
+    ],
+    [
+      "writefile__shadow.uc",
+      2,
+      29,
+      2,
+      61,
+      "Identifier",
+      "writefile"
+    ],
+    [
+      "writefile__wrong_import.uc",
+      2,
+      1,
+      2,
+      33,
+      "Identifier",
+      "writefile"
     ]
   ],
   "targets": [
@@ -6024,6 +6072,24 @@
       14,
       142,
       27
+    ]
+  ],
+  "writefile_calls": [
+    [
+      [
+        "writefile__direct.uc",
+        2,
+        1,
+        2,
+        33
+      ],
+      [
+        "writefile__direct.uc",
+        2,
+        11,
+        2,
+        24
+      ]
     ]
   ]
 }
