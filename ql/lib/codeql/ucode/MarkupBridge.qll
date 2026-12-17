@@ -347,38 +347,34 @@ private string likeEscape(string s) {
   result = s.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_")
 }
 
+/** A render path argument from the supported installed LuCI dispatcher shape. */
+private predicate installedDispatcherRenderPath(UCODE::AstNode pathArg) {
+  runtimeRenderEntry(_, pathArg, _) and
+  pathArg.getLocation().getFile().getRelativePath() = "usr/share/ucode/luci/dispatcher.uc"
+}
+
 /**
- * The markup template root resolved from a `.uc` render path argument. Match is
- * syntactic: the root file's relative path ends with the literal path, or its
- * base name equals it. Dynamic paths resolve to nothing (inconclusive).
- *
- * R1 (issue #194): real luci render paths are EXTENSIONLESS (`sysauth`,
- * `themes/footstrap/partials/head`). The luci runtime builds the on-disk path as
- * `${template_directory}/${path}.ut` with
- * `const template_directory = '/usr/share/ucode/luci/template'`
- * (luci@b2e0be4b modules/luci-base/ucode/runtime.uc:7, appended at :119). The
- * repo-layout projection of that install prefix is a `template/` path component,
- * so a literal `P` also resolves a root whose relative path matches
- * `%/template/P.ut` (install-faithful suffix) or whose base name is `P.ut`
- * (the same syntactic basename over-approximation the as-written matcher already
- * uses; it admits same-named theme roots, e.g. `sysauth` -> luci-base + theme
- * `sysauth.ut`). Only static literals/concatenations resolve; dynamic stays
- * inconclusive. The `.ut`-append disjuncts only fire for extensionless `P`
- * (a `P` already ending in `.ut` yields `P.ut.ut`, which matches nothing).
- * The literal `P` is `likeEscape`d before interpolation into the `matches`
- * patterns so `%`/`_` in a real path stay literal (gate finding 1).
+ * The markup template root associated with a static render path argument.
+ * LuCI's installed dispatcher passes a path relative to the fixed template
+ * directory. The dispatcher lookup appends `.ut` and requires that exact root.
+ * Other supported layouts use the existing syntactic path and basename matches.
+ * Dynamic paths remain inconclusive.
  */
 predicate resolvedTemplateRoot(UCODE::AstNode pathArg, UcodeMarkup::Markup root) {
-  exists(string p | p = pathLiteral(pathArg) |
-    root.getLocation().getFile().getRelativePath().matches("%/" + likeEscape(p))
+  exists(string p, string target |
+    p = pathLiteral(pathArg) and target = root.getLocation().getFile().getRelativePath()
+  |
+    installedDispatcherRenderPath(pathArg) and
+    target = "usr/share/ucode/luci/template/" + p + ".ut"
     or
-    root.getLocation().getFile().getRelativePath() = p
-    or
-    root.getLocation().getFile().getBaseName() = p
-    or
-    root.getLocation().getFile().getRelativePath().matches("%/template/" + likeEscape(p) + ".ut")
-    or
-    root.getLocation().getFile().getBaseName() = p + ".ut"
+    not installedDispatcherRenderPath(pathArg) and
+    (
+      target.matches("%/" + likeEscape(p))
+      or target = p
+      or root.getLocation().getFile().getBaseName() = p
+      or target.matches("%/template/" + likeEscape(p) + ".ut")
+      or root.getLocation().getFile().getBaseName() = p + ".ut"
+    )
   )
 }
 
