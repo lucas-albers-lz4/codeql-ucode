@@ -39,7 +39,7 @@ archive. Prepare a directory of regular files at their intended installed
 paths and derive an expected-file manifest from the selected inputs. The
 bundle guide describes verification and the `ucode-installed-stage-v1`
 manifest format. Choose a fresh path for `RUN_DIR`.
-[Bundle and runner guide](docs/linux-release-bundle.md#installed-stage-entry-point-r25-candidate)
+[Bundle and runner guide](docs/linux-release-bundle.md#installed-stage-entry-point)
 
 ```sh
 python3 "$BUNDLE/runner/run-installed-stage.py" \
