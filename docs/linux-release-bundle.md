@@ -1,12 +1,18 @@
-# Linux producer bundle contract (draft)
+# Linux bundle and installed-stage runner
 
-The R2 gate may produce a **CI candidate** with
-`python3 scripts/package-linux-release.py`. The archive is for exercising the
-consumer download and verification path; it is not an immutable GitHub
-Release. An Actions artifact is identified by workflow run/attempt and has
-retention limits. A release asset requires a separately reviewed version tag,
-publication workflow, immutable-release repository setting, and an
-independent SHA-256 pin in `codeql-openwrt`.
+The installed-stage runner ships in the versioned Linux x86-64 bundle.
+The verified OpenWrt 25.12 pilot used the immutable `v0.1.0-rc.2`
+prerelease with CodeQL 2.27.6. Use the consumer lock to identify the
+published bundle and CLI for a reproducible run.
+[Pilot release](https://github.com/lucas-albers-lz4/codeql-ucode/releases/tag/v0.1.0-rc.2) ·
+[Consumer lock](https://github.com/lucas-albers-lz4/codeql-openwrt/blob/main/docs/r3-release-lock.json)
+
+The R2 gate also produces CI candidates with
+`python3 scripts/package-linux-release.py`. Actions artifacts are bound
+to a workflow run and attempt and have a retention period. The
+[publication workflow](#versioned-publication) builds the durable release
+asset from a reviewed version tag. The consumer records its SHA-256
+independently.
 
 ## Included files
 
@@ -59,7 +65,7 @@ signature: pin the outer archive SHA-256 through a trusted release reference.
    with the pinned CLI and require the reviewed rule/query identities. Verify
    the fresh extraction multiset and actual SARIF at the consumer gate.
 
-## Installed-stage entry point (R2.5 candidate)
+## Installed-stage entry point
 
 Prepare a stage containing every installed-path-shaped regular member of the
 selected package. Before running CodeQL, derive a JSON oracle from the actual package
@@ -111,10 +117,10 @@ The runner hashes the supplied CodeQL ZIP against the bundle's pinned ZIP
 digest and records that identity. The caller must point `--codeql` at the CLI
 extracted from that verified ZIP; the runner checks its reported version but
 does not reverify every installed CLI file against the archive.
-This interface does not derive the oracle or authenticate a caller-supplied
-manifest digest; the consuming lock must pin that digest independently. A
-versioned release and clean Linux package tests are still required before
-the candidate becomes a supported interface.
+Derive the stage oracle independently and pin the expected bundle manifest
+digest in the consumer lock. The published pilot's Linux package checks
+verify the installed-stage runner on the selected package members.
+[Released native package run](https://github.com/lucas-albers-lz4/codeql-openwrt/actions/runs/49594753690)
 
 The producer's R2.5 gate qualifies the candidate bundle on the native
 `luci-base` and `wifi-scripts` APKs from OpenWrt 25.12.6. It reads the exact
