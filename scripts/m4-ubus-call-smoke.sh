@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Direct ubus.call syntax inventory, not receiver resolution or taint.
+# Direct and nested ubus.call syntax inventories.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -31,8 +31,14 @@ codeql bqrs decode --format=csv "$DB/errors.bqrs" > "$DB/errors.csv"
 codeql query run "$ROOT/ql/src/m4/UbusCallInventory.ql" --database="$DB" \
 	--search-path="$QLPATH" --output="$DB/ubus.bqrs"
 codeql bqrs decode --format=csv "$DB/ubus.bqrs" > "$DB/ubus.csv"
+codeql query run "$ROOT/ql/src/m4/CliUbusSyntax.ql" --database="$DB" \
+	--search-path="$QLPATH" --output="$DB/cli-ubus.bqrs"
+codeql bqrs decode --format=json --entities=id,url,string "$DB/cli-ubus.bqrs" > "$DB/cli-ubus.json"
 python3 - <<'PY'
-import csv, sys
+from collections import Counter
+import csv
+import json
+import sys
 
 errors = list(csv.reader(open('.codeql-database/m4-ubus-call/errors.csv')))[1:]
 if errors:
@@ -46,4 +52,17 @@ actual = [row[1] for row in rows if len(row) >= 2]
 if set(actual) != expected or len(rows) != len(expected):
     sys.exit(f'expected {expected}, got {actual} ({len(rows)} rows)')
 print('ubus.call direct member inventory and controls passed')
+
+with open('.codeql-database/m4-ubus-call/cli-ubus.json') as stream:
+    inventory = json.load(stream)['#select']['tuples']
+expected_syntax = Counter([
+    ('usr/share/rpcd/ucode/luci', 663, 17, 'ubus'),
+    ('usr/share/rpcd/ucode/luci', 671, 15, 'ubus'),
+    ('ssa_pos', 2, 1, 'ubus'),
+    ('ssa_pos', 12, 1, 'model.ubus'),
+])
+actual_syntax = Counter(tuple(row[1:]) for row in inventory)
+if actual_syntax != expected_syntax or len({row[0]['id'] for row in inventory}) != len(inventory):
+    sys.exit(f'expected exact call entities at {expected_syntax}, got {actual_syntax}')
+print('CLI ubus syntax inventory and controls passed')
 PY
