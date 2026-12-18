@@ -46,4 +46,14 @@ assert observed_calls == expected_calls, ('call entity inventory mismatch', obse
 expected_targets = Counter(map(tuple, manifest['targets']))
 observed_targets = Counter(map(tuple, actual_targets))
 assert observed_targets == expected_targets, ('fs target identity mismatch', observed_targets - expected_targets, expected_targets - observed_targets)
+writefile_rows = json.loads((db / 'writefile.json').read_text())['#select']['tuples']
+
+def source_location(entity):
+    url = entity['url']
+    path = Path(unquote(urlparse(url['uri']).path)).relative_to(src).as_posix()
+    return (path, url['startLine'], url['startColumn'], url['endLine'], url['endColumn'])
+
+observed_writes = Counter((source_location(call), source_location(arg)) for call, arg in writefile_rows)
+expected_writes = Counter((tuple(call), tuple(arg)) for call, arg in manifest['writefile_calls'])
+assert observed_writes == expected_writes, ('writefile source association mismatch', observed_writes)
 print(f'verified {len(paths)} routed files, {len(extracted)} extracted, 1 diagnostic, {len(rows)} exact calls, {len(actual_targets)} exact fs targets')

@@ -73,6 +73,15 @@ def main():
     if lookup_rows != expected_lookup:
         raise SystemExit(f"Markup include lookup mismatch: {lookup_rows!r}")
 
+    render_lookup = run_query(
+        a.codeql, os.path.join(m4, "MarkupRenderTargetLookupControl.ql"),
+        a.db, a.qlpath, os.path.join(a.evidence, "markup-render-lookup.bqrs"),
+    )
+    render_lookup_rows = sorted((basename_line(url)[1], target) for url, target in render_lookup[1:])
+    expected_render_lookup = [*expected_lookup, (5, "unresolved")]
+    if render_lookup_rows != expected_render_lookup:
+        raise SystemExit(f"Markup render lookup mismatch: {render_lookup_rows!r}")
+
     # sinks: (basename, line, via, strength)
     sinks = set()
     for row in sink[1:]:
@@ -142,6 +151,7 @@ def main():
         # #196 gate finding 3: dynamic path ACTUAL at a real runtime.render entry
         # site (dispatcher.uc:953/:960 shape) -> inconclusive render path.
         ("inconclusive-render-path", "r2dyn.uc"),
+        ("inconclusive-render-path", "dispatcher.uc"),
     }
 
     failures = []

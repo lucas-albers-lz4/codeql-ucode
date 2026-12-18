@@ -117,3 +117,15 @@ Reproduce: `grep -nE '^  class (CommentContent|CommentTag|ExpressionTag|Markup|R
 - No `path_found` on any security claim; the bridge produces diagnostic findings
   and a model-dependent exec diagnostic, not a demonstrated exploit path.
 - The template boundary remains non-`localFlowStep` by design.
+
+## Installed dispatcher template lookup
+
+For the selected `runtime.render(path, scope)` shape in installed
+`usr/share/ucode/luci/dispatcher.uc`, the static target follows the pinned
+LuCI runtime's lookup. It appends `.ut` to the path beneath the fixed template
+directory. A same-name template in a theme directory can match only when
+the path includes that directory. A computed argument remains inconclusive.
+
+The markup bridge smoke checks a duplicate basename, a missing canonical
+file, an explicitly qualified theme path, a computed argument, and a path
+that already has a `.ut` suffix.
