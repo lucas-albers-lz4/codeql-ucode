@@ -19,6 +19,8 @@ on:
       - 'scripts/clone-grammar.sh'
       - 'scripts/create-extractor-pack.sh'
       - 'scripts/direct-rpc-release-gate.py'
+      - 'scripts/upstream-ucode-compatibility.py'
+      - 'tests/fixtures/upstream-ucode/**'
       - 'scripts/nested-rpc-shell-command-verify.py'
       - 'tests/test_nested_rpc_candidate_gate.py'
       - 'scripts/package-linux-release.py'
@@ -131,6 +133,12 @@ jobs:
           export TMPDIR="$DIRECT_RPC_BOOTSTRAP_TMP"
           python3 scripts/direct-rpc-release-gate.py --nested-rpc-candidate
 
+      - name: Check the pinned upstream ucode extraction corpus
+        run: |
+          python3 -B scripts/upstream-ucode-compatibility.py "$CODEQL_BIN" \
+            "$DIRECT_RPC_RUN_DIR/producer-build" "$DIRECT_RPC_RUN_DIR/home/.codeql/packages" \
+            "$DIRECT_RPC_RUN_DIR/upstream-ucode"
+
       - name: Build pinned apk-tools 3.0.5 verifier
         shell: bash
         run: |
@@ -157,6 +165,8 @@ jobs:
             ${{ runner.temp }}/direct-rpc-release-${{ github.run_id }}-${{ github.run_attempt }}/artifact/codeql-ucode-linux.tar.gz
             ${{ runner.temp }}/direct-rpc-release-${{ github.run_id }}-${{ github.run_attempt }}/commands.json
             ${{ runner.temp }}/direct-rpc-release-${{ github.run_id }}-${{ github.run_attempt }}/out/**
+            ${{ runner.temp }}/direct-rpc-release-${{ github.run_id }}-${{ github.run_attempt }}/upstream-ucode/*.stdout
+            ${{ runner.temp }}/direct-rpc-release-${{ github.run_id }}-${{ github.run_attempt }}/upstream-ucode/routing.json
             ${{ runner.temp }}/direct-rpc-release-${{ github.run_id }}-${{ github.run_attempt }}/r25/stage-*-receipt.json
             ${{ runner.temp }}/direct-rpc-release-${{ github.run_id }}-${{ github.run_attempt }}/r25/*-artifact-receipt.json
             ${{ runner.temp }}/direct-rpc-release-${{ github.run_id }}-${{ github.run_attempt }}/r25/preflight.json

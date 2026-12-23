@@ -1,0 +1,120 @@
+{
+  "commit": "c26214c683b6b1ff3d2b1ec1a37a4796b456d7db",
+  "tree": "fb99b660fdcaa4021c546f4f20171010ad45e070",
+  "fixtures": [
+    {
+      "upstream": "examples/ffi/http-client.uc",
+      "stage_path": "examples/ffi/http-client.uc",
+      "mode": "script",
+      "git_blob": "2185502993798edae4f86b6b88e858d3f59d89e9",
+      "fixture_sha256": "a1bb013b03a237b8ac6d878414f2583d06361249b12622b4f4a2e86f6913f070",
+      "stage_sha256": "a1bb013b03a237b8ac6d878414f2583d06361249b12622b4f4a2e86f6913f070",
+      "upstream_syntax_valid": true,
+      "route_reason": "ucode_extension"
+    },
+    {
+      "upstream": "examples/ffi/sqlite3.uc",
+      "stage_path": "examples/ffi/sqlite3.uc",
+      "mode": "script",
+      "git_blob": "b115c32d5cd1683ac26bf2bf1e84b7b9586dd9df",
+      "fixture_sha256": "516ed1df799558f249b0c07a8bd5cdb8fba250a8238aea5c199e475e834677dc",
+      "stage_sha256": "516ed1df799558f249b0c07a8bd5cdb8fba250a8238aea5c199e475e834677dc",
+      "upstream_syntax_valid": true,
+      "route_reason": "ucode_extension"
+    },
+    {
+      "upstream": "tests/custom/99_debugger/run_debugger_tests.uc",
+      "stage_path": "tests/custom/99_debugger/run_debugger_tests.uc",
+      "mode": "script",
+      "git_blob": "f9ae7bb13c1c453736d908f2ffea96a54f9d6d0f",
+      "fixture_sha256": "31728c7da3973a6256f820f4ea1611efdb5bf39b69573397350ecd82a9f3d60d",
+      "stage_sha256": "31728c7da3973a6256f820f4ea1611efdb5bf39b69573397350ecd82a9f3d60d",
+      "upstream_syntax_valid": true,
+      "route_reason": "ucode_shebang"
+    },
+    {
+      "upstream": "tests/custom/run_tests.uc",
+      "stage_path": "tests/custom/run_tests.uc",
+      "mode": "script",
+      "git_blob": "4c94addfdb288bfc9dd92366a1ef8eacea2acd05",
+      "fixture_sha256": "3f1ee205b3435711584e9755ea15e484e58e31348b94c4a9ccfec9ab321c1cb0",
+      "stage_sha256": "3f1ee205b3435711584e9755ea15e484e58e31348b94c4a9ccfec9ab321c1cb0",
+      "upstream_syntax_valid": true,
+      "route_reason": "ucode_shebang"
+    },
+    {
+      "upstream": "tests/custom/00_syntax/00_single_line_comments",
+      "stage_path": "tests/custom/00_syntax/00_single_line_comments.ut",
+      "mode": "template",
+      "git_blob": "24a32a2c896586aa3f68fd010ec164233241b2da",
+      "fixture_sha256": "93688d7907764181c1b5b912f4f11b196e84d2ee310284e374c1dcf1c0bcadaa",
+      "stage_sha256": "9f1bdf51979f388f92073521ae01630296bfff41a8e8fa38bc6f871d01850900",
+      "upstream_syntax_valid": true,
+      "route_reason": "ut_markup_extension"
+    },
+    {
+      "upstream": "tests/custom/00_syntax/01_unterminated_comment",
+      "stage_path": "tests/custom/00_syntax/01_unterminated_comment.ut",
+      "mode": "template",
+      "git_blob": "1d3669c9f6b6fb45c5728dd83ac2db1b0a8c36b9",
+      "fixture_sha256": "3b82bcc3003d925bc76d17e19ebed1504bc0ea19f8caf6fa7eb57893ac7acb9f",
+      "stage_sha256": "81fc672548ada80ba1a87f74a9c631bbf2ff05b33e813ae6f65d96364d15fc0d",
+      "upstream_syntax_valid": false,
+      "route_reason": "ut_markup_extension",
+      "diagnostic_prefixes": [
+        "A parse error occurred (expected comment_tag_trim_close symbol).",
+        "Missing value for field: comment_tag::close"
+      ]
+    },
+    {
+      "upstream": "tests/custom/00_syntax/03_expression_blocks",
+      "stage_path": "tests/custom/00_syntax/03_expression_blocks.ut",
+      "mode": "template",
+      "git_blob": "356801647e28218f6cc9bab1ee7ee78bbb23a581",
+      "fixture_sha256": "8b1065a765cccf934447dbd8be8c4bf8bc1d7cb6db2f1f9d5dc57247d01963fe",
+      "stage_sha256": "2050a41501f673b851090c2021fcc0272ea687732808cac0afcf6116e019d747",
+      "upstream_syntax_valid": true,
+      "route_reason": "ut_markup_extension"
+    },
+    {
+      "upstream": "tests/custom/00_syntax/06_open_statement_block",
+      "stage_path": "tests/custom/00_syntax/06_open_statement_block.ut",
+      "mode": "template",
+      "git_blob": "9c2d14276c2ab24d738af1ae03f064ab75ba62ae",
+      "fixture_sha256": "c95908f5172f392a02a65c6ad27d523331cca4d86e71b0dc1dbcacf9d4d31495",
+      "stage_sha256": "6061863d3d2f31c7e64dc1adfde0cfe6567a24902881b2679b27188be1f4eb16",
+      "upstream_syntax_valid": true,
+      "route_reason": "ut_markup_extension"
+    },
+    {
+      "upstream": "tests/custom/00_syntax/12_block_whitespace_control",
+      "stage_path": "tests/custom/00_syntax/12_block_whitespace_control.ut",
+      "mode": "template",
+      "git_blob": "911171c7a66b5b971d6de30514bef55a8cd828f1",
+      "fixture_sha256": "6b691d0919f460e759aa907880d995221ae04120e118e5edbf5cc0534f7a1505",
+      "stage_sha256": "9bce5c2d82825198412a18298dd15b22af855b1bd3b815cc58cd65afd93898e2",
+      "upstream_syntax_valid": true,
+      "route_reason": "ut_markup_extension"
+    },
+    {
+      "upstream": "tests/custom/00_syntax/17_while_loop",
+      "stage_path": "tests/custom/00_syntax/17_while_loop.ut",
+      "mode": "template",
+      "git_blob": "9cbf49a0b1da506d98ceb3794f935953b7d8c5d3",
+      "fixture_sha256": "80807f6c944f0fc2389884b6e6c97fd021870b9f781a5e6a5e5db68ba58d9fce",
+      "stage_sha256": "7c1a11d00ce9547319f2bce7804415231c00acecb74002d9a9c23784fdc6dbee",
+      "upstream_syntax_valid": true,
+      "route_reason": "ut_markup_extension"
+    },
+    {
+      "upstream": "tests/custom/02_runtime/07_raw_template_mode_switching",
+      "stage_path": "tests/custom/02_runtime/07_raw_template_mode_switching.uc",
+      "mode": "script",
+      "git_blob": "5ae53e8012c2a8b411f20fdf7b109e81eaafdc36",
+      "fixture_sha256": "768910cf3d52131d73d881e98de5e2daaaee2a3495c9a44cc8aa3267f6dd12c4",
+      "stage_sha256": "b63c6d55cb2e6e854f6f1ffa024e8ddef8689638c766dfd92e9c7a81dd7d712b",
+      "upstream_syntax_valid": true,
+      "route_reason": "ucode_extension"
+    }
+  ]
+}
