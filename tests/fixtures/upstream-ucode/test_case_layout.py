@@ -21,6 +21,11 @@ class CaseLayoutTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unsupported multi-case layout"):
             testcase_bodies(FIRST + raw_case, "fixture", multi_case=True)
 
+    def test_support_file_marker_is_rejected_without_space_before_dashes(self):
+        first_with_file = FIRST.replace(b"  -- End --", b"-- File helper.uc--\ntext\n-- End --")
+        with self.assertRaisesRegex(ValueError, "unsupported multi-case layout"):
+            testcase_bodies(first_with_file + SECOND, "fixture", multi_case=True)
+
 
 if __name__ == "__main__":
     unittest.main()

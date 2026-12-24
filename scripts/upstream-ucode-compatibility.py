@@ -4,6 +4,7 @@
 import argparse
 from collections import Counter
 import hashlib
+import io
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -41,9 +42,9 @@ def testcase_bodies(original, source, *, multi_case):
 
     # The upstream runner trims section markers but preserves body bytes.
     # Support only its expectation-first, default-template layout here.
-    lines = original.splitlines(keepends=True)
-    markers = [(index, line.strip()) for index, line in enumerate(lines)
-               if line.strip().startswith(b"-- ") and line.strip().endswith(b" --")]
+    lines = io.BytesIO(original).readlines()
+    markers = [(index, marker) for index, marker in enumerate(map(bytes.strip, lines))
+               if marker.startswith(b"-- ") and marker.endswith(b"--")]
     count, remainder = divmod(len(markers), 4)
     pair = [b"-- Expect stdout --", b"-- End --", b"-- Testcase --", b"-- End --"]
     if not count or remainder or [marker for _, marker in markers] != pair * count:
