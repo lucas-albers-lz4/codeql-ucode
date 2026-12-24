@@ -32,6 +32,24 @@ def checked_path(value):
     return path
 
 
+def testcase_body(original, fixture, source):
+    bodies = re.findall(rb"(?ms)^-- Testcase --\n(.*?)^-- End --$", original)
+    if "case_ordinal" not in fixture:
+        if len(bodies) != 1:
+            raise ValueError(f"expected one testcase body: {source}")
+        return bodies[0]
+
+    # Only the expectation-first, default-template subset is supported here.
+    # Other upstream metadata can change the mode or which case owns a section.
+    markers = [line for line in map(bytes.strip, original.splitlines())
+               if line.startswith(b"-- ") and line.endswith(b" --")]
+    pair = [b"-- Expect stdout --", b"-- End --", b"-- Testcase --", b"-- End --"]
+    if (fixture["mode"] != "template" or markers != pair * len(bodies)
+            or not 1 <= fixture["case_ordinal"] <= len(bodies)):
+        raise ValueError(f"unsupported multi-case layout: {source}")
+    return bodies[fixture["case_ordinal"] - 1]
+
+
 def prepare(upstream, stage, manifest, env):
     def git(*argv):
         return subprocess.check_output(["git", "-C", upstream, *argv], env=env)
@@ -40,6 +58,7 @@ def prepare(upstream, stage, manifest, env):
     if git("rev-parse", f"{commit}^{{tree}}").decode().strip() != manifest["tree"]:
         raise ValueError("upstream fixture tree differs from the pin")
     cases = {}
+    ordinals = {}
     for fixture in manifest["fixtures"]:
         source = checked_path(fixture["upstream"])
         relative = checked_path(fixture["stage_path"])
@@ -52,10 +71,15 @@ def prepare(upstream, stage, manifest, env):
         original = git("cat-file", "blob", blob)
         body = original
         if source.suffix == "":
-            bodies = re.findall(rb"(?ms)^-- Testcase --\n(.*?)^-- End --$", original)
-            if len(bodies) != 1:
-                raise ValueError(f"expected one testcase body: {source}")
-            body, = bodies
+            body = testcase_body(original, fixture, source)
+            if "case_ordinal" in fixture:
+                ordinal = fixture["case_ordinal"]
+                if relative != source.with_suffix(f".case-{ordinal}.ut"):
+                    raise ValueError(f"stage path does not encode case identity: {relative}")
+                expected, selected = ordinals.setdefault(
+                    source, (original.count(b"-- Testcase --\n"), Counter())
+                )
+                selected[ordinal] += 1
         if (digest(original) != fixture["fixture_sha256"] or digest(body) != fixture["stage_sha256"]
                 or relative.suffix != (".ut" if fixture["mode"] == "template" else ".uc")):
             raise ValueError(f"fixture bytes or staged mode differ: {source}")
@@ -64,6 +88,9 @@ def prepare(upstream, stage, manifest, env):
         with dest.open("xb") as stream:
             stream.write(body)
         cases[str(relative)] = fixture
+    for source, (expected, selected) in ordinals.items():
+        if selected != Counter(range(1, expected + 1)):
+            raise ValueError(f"incomplete or duplicate testcase ordinals: {source}")
     return cases
 
 
@@ -96,7 +123,7 @@ def verify(stage, cases, routing, successes, errors):
         passed = (actual_routes == [want_route] and extracted[path] == int(case["upstream_syntax_valid"])
                   and observed == Counter(prefixes)
                   and digest((stage / path).read_bytes()) == case["stage_sha256"])
-        print(f'{"PASS" if passed else "FAIL"} {case["upstream"]}')
+        print(f'{"PASS" if passed else "FAIL"} {path}')
         if not passed:
             failures.append(f"{path}: routes={actual_routes!r}, successes={extracted[path]}, "
                             f"diagnostics={reported[path]!r}")
