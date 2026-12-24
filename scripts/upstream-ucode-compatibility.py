@@ -4,6 +4,7 @@
 import argparse
 from collections import Counter
 import hashlib
+import io
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -32,6 +33,26 @@ def checked_path(value):
     return path
 
 
+def testcase_bodies(original, source, *, multi_case):
+    if not multi_case:
+        bodies = re.findall(rb"(?ms)^-- Testcase --\n(.*?)^-- End --$", original)
+        if len(bodies) != 1:
+            raise ValueError(f"expected one testcase body: {source}")
+        return bodies
+
+    # The upstream runner trims section markers but preserves body bytes.
+    # Support only its expectation-first, default-template layout here.
+    lines = io.BytesIO(original).readlines()
+    markers = [(index, marker) for index, marker in enumerate(map(bytes.strip, lines))
+               if marker.startswith(b"-- ") and marker.endswith(b"--")]
+    count, remainder = divmod(len(markers), 4)
+    pair = [b"-- Expect stdout --", b"-- End --", b"-- Testcase --", b"-- End --"]
+    if not count or remainder or [marker for _, marker in markers] != pair * count:
+        raise ValueError(f"unsupported multi-case layout: {source}")
+    return [b"".join(lines[markers[index + 2][0] + 1:markers[index + 3][0]])
+            for index in range(0, len(markers), 4)]
+
+
 def prepare(upstream, stage, manifest, env):
     def git(*argv):
         return subprocess.check_output(["git", "-C", upstream, *argv], env=env)
@@ -40,6 +61,7 @@ def prepare(upstream, stage, manifest, env):
     if git("rev-parse", f"{commit}^{{tree}}").decode().strip() != manifest["tree"]:
         raise ValueError("upstream fixture tree differs from the pin")
     cases = {}
+    ordinals = {}
     for fixture in manifest["fixtures"]:
         source = checked_path(fixture["upstream"])
         relative = checked_path(fixture["stage_path"])
@@ -52,10 +74,17 @@ def prepare(upstream, stage, manifest, env):
         original = git("cat-file", "blob", blob)
         body = original
         if source.suffix == "":
-            bodies = re.findall(rb"(?ms)^-- Testcase --\n(.*?)^-- End --$", original)
-            if len(bodies) != 1:
-                raise ValueError(f"expected one testcase body: {source}")
-            body, = bodies
+            multi_case = "case_ordinal" in fixture
+            bodies = testcase_bodies(original, source, multi_case=multi_case)
+            ordinal = fixture.get("case_ordinal", 1)
+            if multi_case:
+                if (type(ordinal) is not int or not 1 <= ordinal <= len(bodies)
+                        or fixture["mode"] != "template"
+                        or relative != source.with_suffix(f".case-{ordinal}.ut")):
+                    raise ValueError(f"invalid stage identity for testcase {ordinal}: {relative}")
+                expected, selected = ordinals.setdefault(source, (len(bodies), Counter()))
+                selected[ordinal] += 1
+            body = bodies[ordinal - 1]
         if (digest(original) != fixture["fixture_sha256"] or digest(body) != fixture["stage_sha256"]
                 or relative.suffix != (".ut" if fixture["mode"] == "template" else ".uc")):
             raise ValueError(f"fixture bytes or staged mode differ: {source}")
@@ -64,6 +93,9 @@ def prepare(upstream, stage, manifest, env):
         with dest.open("xb") as stream:
             stream.write(body)
         cases[str(relative)] = fixture
+    for source, (expected, selected) in ordinals.items():
+        if selected != Counter(range(1, expected + 1)):
+            raise ValueError(f"incomplete or duplicate testcase ordinals: {source}")
     return cases
 
 
@@ -96,7 +128,7 @@ def verify(stage, cases, routing, successes, errors):
         passed = (actual_routes == [want_route] and extracted[path] == int(case["upstream_syntax_valid"])
                   and observed == Counter(prefixes)
                   and digest((stage / path).read_bytes()) == case["stage_sha256"])
-        print(f'{"PASS" if passed else "FAIL"} {case["upstream"]}')
+        print(f'{"PASS" if passed else "FAIL"} {path}')
         if not passed:
             failures.append(f"{path}: routes={actual_routes!r}, successes={extracted[path]}, "
                             f"diagnostics={reported[path]!r}")

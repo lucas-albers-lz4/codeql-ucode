@@ -115,6 +115,28 @@
       "stage_sha256": "b63c6d55cb2e6e854f6f1ffa024e8ddef8689638c766dfd92e9c7a81dd7d712b",
       "upstream_syntax_valid": true,
       "route_reason": "ucode_extension"
+    },
+    {
+      "upstream": "tests/custom/00_syntax/24_null_coalesce",
+      "stage_path": "tests/custom/00_syntax/24_null_coalesce.case-1.ut",
+      "mode": "template",
+      "case_ordinal": 1,
+      "git_blob": "26b89f119cd34719d59e4e760bcafd9002a7f60d",
+      "fixture_sha256": "909478d8b9d426cff8aa4532443098d40054d4f22c06f660a19fa25b66a1fb23",
+      "stage_sha256": "4cc12ca55bca70bb357176ecd32d8cc2089b51ac876283c6b1f2a54da65b1cac",
+      "upstream_syntax_valid": true,
+      "route_reason": "ut_markup_extension"
+    },
+    {
+      "upstream": "tests/custom/00_syntax/24_null_coalesce",
+      "stage_path": "tests/custom/00_syntax/24_null_coalesce.case-2.ut",
+      "mode": "template",
+      "case_ordinal": 2,
+      "git_blob": "26b89f119cd34719d59e4e760bcafd9002a7f60d",
+      "fixture_sha256": "909478d8b9d426cff8aa4532443098d40054d4f22c06f660a19fa25b66a1fb23",
+      "stage_sha256": "d717c4eb7bf539d9795a638a7d5c1c7e8dad5c2796a7af4b137b63ba62301edc",
+      "upstream_syntax_valid": true,
+      "route_reason": "ut_markup_extension"
     }
   ]
 }
