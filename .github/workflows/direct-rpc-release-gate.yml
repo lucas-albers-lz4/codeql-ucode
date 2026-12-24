@@ -135,6 +135,7 @@ jobs:
 
       - name: Check the pinned upstream ucode extraction corpus
         run: |
+          python3 -B tests/fixtures/upstream-ucode/test_case_layout.py
           python3 -B scripts/upstream-ucode-compatibility.py "$CODEQL_BIN" \
             "$DIRECT_RPC_RUN_DIR/producer-build" "$DIRECT_RPC_RUN_DIR/home/.codeql/packages" \
             "$DIRECT_RPC_RUN_DIR/upstream-ucode"

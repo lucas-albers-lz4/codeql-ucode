@@ -32,22 +32,24 @@ def checked_path(value):
     return path
 
 
-def testcase_body(original, fixture, source):
-    bodies = re.findall(rb"(?ms)^-- Testcase --\n(.*?)^-- End --$", original)
-    if "case_ordinal" not in fixture:
+def testcase_bodies(original, source, *, multi_case):
+    if not multi_case:
+        bodies = re.findall(rb"(?ms)^-- Testcase --\n(.*?)^-- End --$", original)
         if len(bodies) != 1:
             raise ValueError(f"expected one testcase body: {source}")
-        return bodies[0]
+        return bodies
 
-    # Only the expectation-first, default-template subset is supported here.
-    # Other upstream metadata can change the mode or which case owns a section.
-    markers = [line for line in map(bytes.strip, original.splitlines())
-               if line.startswith(b"-- ") and line.endswith(b" --")]
+    # The upstream runner trims section markers but preserves body bytes.
+    # Support only its expectation-first, default-template layout here.
+    lines = original.splitlines(keepends=True)
+    markers = [(index, line.strip()) for index, line in enumerate(lines)
+               if line.strip().startswith(b"-- ") and line.strip().endswith(b" --")]
+    count, remainder = divmod(len(markers), 4)
     pair = [b"-- Expect stdout --", b"-- End --", b"-- Testcase --", b"-- End --"]
-    if (fixture["mode"] != "template" or markers != pair * len(bodies)
-            or not 1 <= fixture["case_ordinal"] <= len(bodies)):
+    if not count or remainder or [marker for _, marker in markers] != pair * count:
         raise ValueError(f"unsupported multi-case layout: {source}")
-    return bodies[fixture["case_ordinal"] - 1]
+    return [b"".join(lines[markers[index + 2][0] + 1:markers[index + 3][0]])
+            for index in range(0, len(markers), 4)]
 
 
 def prepare(upstream, stage, manifest, env):
@@ -71,15 +73,17 @@ def prepare(upstream, stage, manifest, env):
         original = git("cat-file", "blob", blob)
         body = original
         if source.suffix == "":
-            body = testcase_body(original, fixture, source)
-            if "case_ordinal" in fixture:
-                ordinal = fixture["case_ordinal"]
-                if relative != source.with_suffix(f".case-{ordinal}.ut"):
-                    raise ValueError(f"stage path does not encode case identity: {relative}")
-                expected, selected = ordinals.setdefault(
-                    source, (original.count(b"-- Testcase --\n"), Counter())
-                )
+            multi_case = "case_ordinal" in fixture
+            bodies = testcase_bodies(original, source, multi_case=multi_case)
+            ordinal = fixture.get("case_ordinal", 1)
+            if multi_case:
+                if (type(ordinal) is not int or not 1 <= ordinal <= len(bodies)
+                        or fixture["mode"] != "template"
+                        or relative != source.with_suffix(f".case-{ordinal}.ut")):
+                    raise ValueError(f"invalid stage identity for testcase {ordinal}: {relative}")
+                expected, selected = ordinals.setdefault(source, (len(bodies), Counter()))
                 selected[ordinal] += 1
+            body = bodies[ordinal - 1]
         if (digest(original) != fixture["fixture_sha256"] or digest(body) != fixture["stage_sha256"]
                 or relative.suffix != (".ut" if fixture["mode"] == "template" else ".uc")):
             raise ValueError(f"fixture bytes or staged mode differ: {source}")
