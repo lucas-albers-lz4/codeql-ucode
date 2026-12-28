@@ -2,3 +2,5 @@
 {% include('missing-header') %}
 {% include('themes/test/canonical-header') %}
 {% include(configured_header) %}
+{% helper.include('canonical-header') %}
+{# include('canonical-header') #}

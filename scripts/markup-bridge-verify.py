@@ -73,6 +73,25 @@ def main():
     if lookup_rows != expected_lookup:
         raise SystemExit(f"Markup include lookup mismatch: {lookup_rows!r}")
 
+    inventory = run_query(
+        a.codeql, os.path.join(m4, "LuciMarkupIncludeTargets.ql"),
+        a.db, a.qlpath, os.path.join(a.evidence, "luci-markup-include-targets.bqrs"),
+    )
+    caller = template_root + "include-lookup-control.ut"
+    inventory_rows = sorted(
+        (int(line), int(column), disposition, target)
+        for _, path, line, column, disposition, target in inventory[1:]
+        if path == caller
+    )
+    expected_inventory = [
+        (1, 4, "resolved", template_root + "canonical-header.ut"),
+        (2, 4, "literal_unresolved", ""),
+        (3, 4, "resolved", template_root + "themes/test/canonical-header.ut"),
+        (4, 4, "nonliteral", ""),
+    ]
+    if inventory_rows != expected_inventory:
+        raise SystemExit(f"LuCI include target inventory mismatch: {inventory_rows!r}")
+
     render_lookup = run_query(
         a.codeql, os.path.join(m4, "MarkupRenderTargetLookupControl.ql"),
         a.db, a.qlpath, os.path.join(a.evidence, "markup-render-lookup.bqrs"),
